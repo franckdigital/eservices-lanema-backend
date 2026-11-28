@@ -32,6 +32,12 @@ DIRECTION_CODE_MAP = {
     "DG — Qualité": 'DG_QUALITE',
     "DG — Juridique": 'DG_JURIDIQUE',
     "DG — Information et Documentation": 'DG_GED',
+    # Pôle financier (Lot 1 du système financier intégré) : DAAF, Service
+    # financier (rattaché à la DAAF) et Agence comptable. Noms créés par
+    # `python manage.py setup_daaf_lot1`.
+    "Direction Administrative et Financière - DAAF": 'DAAF',
+    "DAAF — Service financier": 'DAAF_SF',
+    "Agence comptable": 'AC',
 }
 
 ROLE_TIERS = {

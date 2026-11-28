@@ -6,6 +6,10 @@ from rest_framework import permissions, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from referentiels.models import ExerciceBudgetaire
+from referentiels.services import verifier_exercice_ouvert
+from workflow.audit import AuditMixin
+
 from .models import Budget, Depense, EcritureComptable, Recette
 from .serializers import BudgetSerializer, DepenseSerializer, EcritureComptableSerializer, RecetteSerializer
 
@@ -238,10 +242,28 @@ def compute_finance_kpis(date_debut=None, date_fin=None):
     return result
 
 
-class BudgetViewSet(viewsets.ModelViewSet):
+class BudgetViewSet(AuditMixin, viewsets.ModelViewSet):
     queryset = Budget.objects.select_related("direction").all()
     serializer_class = BudgetSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    @staticmethod
+    def _verifier_exercice(annee):
+        """Un budget ne peut plus être modifié une fois son exercice clos ou verrouillé
+        (il reste modifiable en préparation et pendant l'exécution)."""
+        ex = ExerciceBudgetaire.objects.filter(code=str(annee)).first()
+        if ex and ex.statut in ("CLOS", "VERROUILLE"):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": f"L'exercice {ex.code} est {ex.get_statut_display().lower()} : budget non modifiable."})
+
+    def perform_create(self, serializer):
+        self._verifier_exercice(serializer.validated_data.get("annee"))
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        self._verifier_exercice(serializer.instance.annee)
+        self._verifier_exercice(serializer.validated_data.get("annee", serializer.instance.annee))
+        super().perform_update(serializer)
 
 
 class EcritureComptableViewSet(viewsets.ModelViewSet):
@@ -250,16 +272,34 @@ class EcritureComptableViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
 
-class RecetteViewSet(viewsets.ModelViewSet):
+class RecetteViewSet(AuditMixin, viewsets.ModelViewSet):
     queryset = Recette.objects.select_related("direction").all()
     serializer_class = RecetteSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    def perform_create(self, serializer):
+        verifier_exercice_ouvert(serializer.validated_data.get("date_emission"))
+        super().perform_create(serializer)
 
-class DepenseViewSet(viewsets.ModelViewSet):
+    def perform_update(self, serializer):
+        verifier_exercice_ouvert(serializer.instance.date_emission)
+        verifier_exercice_ouvert(serializer.validated_data.get("date_emission", serializer.instance.date_emission))
+        super().perform_update(serializer)
+
+
+class DepenseViewSet(AuditMixin, viewsets.ModelViewSet):
     queryset = Depense.objects.select_related("direction", "site").all()
     serializer_class = DepenseSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def perform_create(self, serializer):
+        verifier_exercice_ouvert(serializer.validated_data.get("date_engagement"))
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        verifier_exercice_ouvert(serializer.instance.date_engagement)
+        verifier_exercice_ouvert(serializer.validated_data.get("date_engagement", serializer.instance.date_engagement))
+        super().perform_update(serializer)
 
 
 class FinanceKPIView(APIView):

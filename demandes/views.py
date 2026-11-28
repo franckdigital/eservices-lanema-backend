@@ -298,7 +298,6 @@ class PublicDevisCreateView(APIView):
         retour_materiel_gere_labo = _parse_bool_optionnel("retour_materiel_gere_labo")
         declaration_conformite_souhaitee = _parse_bool_optionnel("declaration_conformite_souhaitee")
 
-        signature = request.FILES.get("signature_client_image")
 
         user = User.objects.filter(email__iexact=email).first()
         compte_cree = False
@@ -350,36 +349,9 @@ class PublicDevisCreateView(APIView):
             sous_traitants_libres=sous_traitants_libres,
         )
 
+        # Le devis n'est jamais approuve a la creation : le client le lit puis appose
+        # « Lu et approuve » depuis son espace, une fois le devis etabli par la reception.
         bon_pour_accord = False
-        if signature is not None:
-            bon_pour_accord = True
-            proforma.statut = "ACCEPTEE"
-            proforma.save(update_fields=["statut"])
-            demande.statut = "ACCEPTEE"
-            demande.save(update_fields=["statut"])
-
-            suffixe = proforma.numero.split("-")[-1]
-            bc_numero = f"BC-{suffixe}"
-            if BonCommande.objects.filter(numero=bc_numero).exists():
-                bc_numero = f"BC-{BonCommande.objects.count() + 1:05d}"
-            bon_commande = BonCommande.objects.create(
-                numero=bc_numero, client=user, proforma=proforma,
-                montant_ht=proforma.montant_ht, montant_ttc=proforma.montant_ttc, devise=proforma.devise,
-                statut="SIGNE_CLIENT", signature_client_image=signature, date_signature_client=timezone.now().date(),
-            )
-            fac_numero = f"FAC-{suffixe}"
-            if Facture.objects.filter(numero=fac_numero).exists():
-                fac_numero = f"FAC-{Facture.objects.count() + 1:05d}"
-            date_emission = timezone.now().date()
-            facture = Facture.objects.create(
-                numero=fac_numero, client=user, proforma=proforma, bon_commande=bon_commande,
-                montant_ht=proforma.montant_ht, montant_ttc=proforma.montant_ttc, devise=proforma.devise,
-                statut="EN_ATTENTE", date_emission=date_emission, date_echeance=date_emission + timedelta(days=30),
-                visible_client=True,
-            )
-            # Import local pour eviter une dependance circulaire au chargement du module.
-            from facturation.views import _creer_demande_analyse_si_absente
-            _creer_demande_analyse_si_absente(facture)
 
         espace_url = f"{getattr(settings, 'FRONTEND_BASE_URL', 'https://e-services.lanema-ci.com')}/devis/connexion"
         delai_txt = f"{demande.delai_realisation_jours} jours ouvres" if demande.delai_realisation_jours else "24h ouvrees"

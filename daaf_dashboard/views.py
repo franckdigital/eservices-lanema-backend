@@ -12,6 +12,8 @@ from daaf_moyens_generaux.views import compute_moyens_generaux_kpis
 from daaf_stock.views import compute_stock_kpis
 from dg_patrimoine.views import compute_patrimoine_kpis
 
+from .pilotage import compute_pilotage
+
 
 def _alertes_budgetaires():
     depassements = []
@@ -78,4 +80,5 @@ class DashboardDAAFView(APIView):
             "patrimoine": patrimoine,
             "moyens_generaux": moyens_generaux,
             "stock": stock,
+            "pilotage": compute_pilotage(),
         })

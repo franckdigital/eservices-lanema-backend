@@ -224,6 +224,14 @@ class UserProfile(models.Model):
         related_name='users',
         help_text='Le service auquel l\'utilisateur est rattaché'
     )
+    superieur_direct = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='subordonnes_directs',
+        help_text="Supérieur hiérarchique direct (utilisé par les circuits de validation financiers)",
+    )
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 

@@ -101,6 +101,8 @@ INSTALLED_APPS = [
     'daaf_moyens_generaux',
     'daaf_stock',
     'daaf_dashboard',
+    'referentiels',
+    'workflow',
 
     # KPI decisionnels DAE (Direction de l'Aeronautique) - prefixe interne
     # "aero_" (et non "dae_") pour eviter toute confusion avec "dea_" (module labo)

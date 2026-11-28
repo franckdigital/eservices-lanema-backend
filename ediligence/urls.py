@@ -136,6 +136,9 @@ urlpatterns = [
     path('api/daaf/moyens-generaux/', include('daaf_moyens_generaux.urls')),
     path('api/daaf/stock/', include('daaf_stock.urls')),
     path('api/daaf/', include('daaf_dashboard.urls')),
+    # Systeme financier integre - Lot 1 (referentiels, circuits de validation, audit)
+    path('api/finance/referentiels/', include('referentiels.urls')),
+    path('api/finance/workflow/', include('workflow.urls')),
 
     # KPI decisionnels DAE (Direction de l'Aeronautique)
     path('api/dae/clients/', include('aero_clients.urls')),
