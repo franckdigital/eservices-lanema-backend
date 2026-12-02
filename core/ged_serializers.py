@@ -105,6 +105,7 @@ class DocumentListSerializer(serializers.ModelSerializer):
     confidentialite_label = serializers.CharField(source='get_confidentialite_display', read_only=True)
     taille_lisible = serializers.SerializerMethodField()
     source_module = serializers.SerializerMethodField()
+    dossier = serializers.SerializerMethodField()
 
     def get_taille_lisible(self, obj):
         taille = obj.taille_fichier
@@ -128,10 +129,18 @@ class DocumentListSerializer(serializers.ModelSerializer):
             return 'tache'
         return None
 
+
+    def get_dossier(self, obj):
+        if not (obj.content_type_id and obj.content_type.app_label.startswith('dfir_')):
+            return None
+        from dfir_socle import ged as dfir_ged
+
+        return dfir_ged.dossier_de(obj)
+
     class Meta:
         model = Document
         fields = [
-            'id', 'reference', 'titre', 'categorie', 'categorie_nom',
+            'id', 'reference', 'titre', 'categorie', 'categorie_nom', 'dossier',
             'type_fichier', 'taille_fichier', 'taille_lisible',
             'statut', 'statut_label', 'confidentialite', 'confidentialite_label',
             'auteur', 'auteur_nom', 'service', 'service_nom',
@@ -156,6 +165,7 @@ class DocumentDetailSerializer(serializers.ModelSerializer):
     liens_partage = DocumentShareLinkSerializer(many=True, read_only=True)
     demandes_destruction = DemandeDestructionSerializer(many=True, read_only=True)
     source_module = serializers.SerializerMethodField()
+    dossier = serializers.SerializerMethodField()
 
     def get_logs_recents(self, obj):
         return DocumentLogSerializer(obj.logs.all()[:10], many=True).data
@@ -164,6 +174,13 @@ class DocumentDetailSerializer(serializers.ModelSerializer):
         if obj.content_type_id:
             return obj.content_type.model
         return None
+
+    def get_dossier(self, obj):
+        if not (obj.content_type_id and obj.content_type.app_label.startswith('dfir_')):
+            return None
+        from dfir_socle import ged as dfir_ged
+
+        return dfir_ged.dossier_de(obj)
 
     def get_taille_lisible(self, obj):
         taille = obj.taille_fichier
@@ -185,7 +202,7 @@ class DocumentDetailSerializer(serializers.ModelSerializer):
             'date_document', 'date_expiration',
             'version', 'est_version_courante', 'document_original',
             'courrier', 'diligence', 'reunion', 'tache',
-            'content_type', 'object_id', 'source_module',
+            'content_type', 'object_id', 'source_module', 'dossier',
             'est_supprime', 'supprime_le', 'supprime_par',
             'archive_le', 'archive_par', 'duree_conservation_ans', 'date_destruction_prevue',
             'hash_sha256',

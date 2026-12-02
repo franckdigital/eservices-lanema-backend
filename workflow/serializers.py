@@ -15,7 +15,7 @@ class EtapeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EtapeCircuit
-        fields = ["id", "ordre", "libelle", "approbateur", "approbateur_libelle", "montant_min", "montant_max", "delegable"]
+        fields = ["id", "ordre", "libelle", "approbateur", "approbateur_libelle", "fonction", "montant_min", "montant_max", "delegable", "delai_jours"]
 
     def validate(self, attrs):
         mn, mx = attrs.get("montant_min", 0), attrs.get("montant_max")

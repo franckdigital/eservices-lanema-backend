@@ -587,10 +587,19 @@ class UserProfileView(APIView):
                 # l'app (is_full_access_user contourne déjà tous les autres
                 # cloisonnements par direction). Rôle labo dérivé du palier
                 # e-diligence (Directeur/Admin -> ADMIN labo, sinon -> GESTIONNAIRE).
-                is_deal = profile.direction_id and DIRECTION_CODE_MAP.get(profile.direction.nom) == 'DEAL'
-                if is_deal or is_full_access_user(user):
+                # Le personnel du pôle financier (DAAF, Service financier, Agence comptable)
+                # reçoit le rôle labo COMPTABLE : la facturation, la caisse, les proformas
+                # et les bons de commande du laboratoire relèvent de l'espace finance
+                # (cartes « Facturation du laboratoire » de la DAAF).
+                code_direction = DIRECTION_CODE_MAP.get(profile.direction.nom) if profile.direction_id else None
+                is_deal = code_direction == 'DEAL'
+                is_finance = code_direction in ('DAAF', 'DAAF_SF', 'AC')
+                if is_deal or is_finance or is_full_access_user(user):
                     from clients.models import ClientProfile
-                    labo_role = 'ADMIN' if (is_full_access_user(user) or user_tier(user) == 'direction') else 'GESTIONNAIRE'
+                    if is_full_access_user(user) or (is_deal and user_tier(user) == 'direction'):
+                        labo_role = 'ADMIN'
+                    else:
+                        labo_role = 'COMPTABLE' if (is_finance and not is_deal) else 'GESTIONNAIRE'
                     client_profile, _ = ClientProfile.objects.get_or_create(
                         user=user, defaults={'role': labo_role}
                     )

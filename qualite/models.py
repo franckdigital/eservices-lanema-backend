@@ -74,19 +74,15 @@ class Echantillon(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.code_echantillon:
-            # Auto-generate code
+            # Numéro unique ECH-AAAA-NNN : séquence annuelle verrouillée (aucun doublon, même avec plusieurs réceptionnaires en parallèle).
+            # Les anciens codes (ECH-AAAAMMJJ-NNN) restent valables.
             from django.utils import timezone
-            today = timezone.now()
-            prefix = f"ECH-{today.strftime('%Y%m%d')}"
-            last = Echantillon.objects.filter(code_echantillon__startswith=prefix).order_by('-code_echantillon').first()
-            if last:
-                try:
-                    num = int(last.code_echantillon.split('-')[-1]) + 1
-                except:
-                    num = 1
-            else:
-                num = 1
-            self.code_echantillon = f"{prefix}-{num:03d}"
+            annee = timezone.now().year
+            while True:
+                code = f"ECH-{annee}-{CompteurSequence.suivant(f'ECH-{annee}'):03d}"
+                if not Echantillon.objects.filter(code_echantillon=code).exists():
+                    break
+            self.code_echantillon = code
         super().save(*args, **kwargs)
 
 

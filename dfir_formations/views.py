@@ -134,6 +134,12 @@ def compute_participants_kpis(date_debut=None, date_fin=None):
     }
 
 
+def _quiz_publies():
+    from dfir_elearning.models import Quiz
+
+    return Quiz.objects.filter(publie=True).count()
+
+
 def compute_ressources_pedagogiques_kpis(date_debut=None, date_fin=None):
     """Calcule les 6 KPI Ressources pedagogiques (categorie 9) de la DFIR."""
     supports = SupportPedagogique.objects.all()
@@ -156,12 +162,24 @@ def compute_ressources_pedagogiques_kpis(date_debut=None, date_fin=None):
         if total_elearning else None
     )
 
+    # Lot 8 : bibliothèque versionnée (ressources en vigueur, téléchargements des versions)
+    from dfir_elearning.models import RessourcePedagogique, VersionRessource
+
+    biblio = RessourcePedagogique.objects.filter(versions__statut="VALIDEE").distinct()
+    if date_debut and date_fin:
+        biblio = biblio.filter(created_at__date__range=(date_debut, date_fin))
+    revisees = biblio.filter(versions__numero__gt=1).distinct().count()
+    total_supports += biblio.count()
+    if total_supports:
+        taux_maj = round((supports.filter(date_derniere_maj__isnull=False).count() + revisees) / total_supports * 100, 1)
     return {
         "nombre_supports_crees": total_supports,
         "nombre_modules_disponibles": Formation.objects.count(),
-        "nombre_contenus_numeriques_produits": supports.filter(type_contenu__in=["VIDEO", "QUIZ"]).count(),
+        "nombre_contenus_numeriques_produits": supports.filter(type_contenu__in=["VIDEO", "QUIZ"]).count() + biblio.filter(type_ressource__in=["VIDEO", "QUESTIONNAIRE"]).count()
+        + _quiz_publies(),
         "taux_mise_a_jour_contenus": taux_maj,
-        "nombre_telechargements_ressources": supports.aggregate(t=Sum("nombre_telechargements"))["t"] or 0,
+        "nombre_telechargements_ressources": (supports.aggregate(t=Sum("nombre_telechargements"))["t"] or 0)
+        + (VersionRessource.objects.aggregate(t=Sum("telechargements"))["t"] or 0),
         "taux_utilisation_plateforme_elearning": taux_utilisation,
     }
 

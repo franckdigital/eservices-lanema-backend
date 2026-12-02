@@ -19,6 +19,7 @@ from dfir_innovation.models import ProjetInnovation
 from dfir_innovation.views import compute_innovation_kpis
 from dfir_qualite.views import compute_qualite_kpis
 from dfir_recherche.models import CollaborationRecherche, ProjetRecherche, PublicationScientifique
+from dfir_partenariats.models import ConventionPartenariat
 from dfir_recherche.views import compute_recherche_kpis
 
 
@@ -50,6 +51,7 @@ def compute_strategique_kpis(formations, participants, innovation, recherche, as
 
     nombre_partenariats_strategiques = (
         CollaborationRecherche.objects.count() + ProjetInnovation.objects.filter(partenariat=True).count()
+        + ConventionPartenariat.objects.filter(statut="EN_VIGUEUR").count()
     )
 
     composantes = [
@@ -222,10 +224,13 @@ class DashboardDFIRChefServiceFormationView(APIView):
 
         evaluation_formateurs = list(
             SessionFormation.objects.filter(evaluation_formateur__isnull=False, formateur__isnull=False)
-            .values("formateur__user__username")
+            .values("formateur")
             .annotate(note_moyenne=Avg("evaluation_formateur"))
             .order_by("-note_moyenne")[:10]
         )
+        # clé historique conservée pour le frontend ; nom affiché (les intervenants externes n'ont pas de compte)
+        noms = {f.pk: f.nom_complet for f in FormateurDFIR.objects.filter(pk__in=[e["formateur"] for e in evaluation_formateurs]).select_related("user")}
+        evaluation_formateurs = [{"formateur__user__username": noms.get(e["formateur"]), "note_moyenne": e["note_moyenne"]} for e in evaluation_formateurs]
 
         return Response({
             "calendrier_sessions_a_venir": list(
@@ -250,7 +255,7 @@ class DashboardDFIRChefServiceRechercheInnovationView(APIView):
             ProjetRecherche.objects.values("statut").annotate(nombre=Count("id")).order_by("statut")
         )
 
-        publications_realisees = PublicationScientifique.objects.count()
+        publications_realisees = PublicationScientifique.objects.filter(statut="PUBLIEE").count()
         innovations_developpees = ProjetInnovation.objects.filter(mis_en_oeuvre=True).count()
 
         partenariats_scientifiques = list(

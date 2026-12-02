@@ -45,3 +45,17 @@ class LectureFinanceEcritureEncadrement(permissions.BasePermission):
         if request.method in permissions.SAFE_METHODS:
             return est_membre_finance(request.user)
         return est_encadrement_finance(request.user)
+
+
+def est_admin_comptable(user):
+    """Plan comptable et journaux : DAAF (encadrement), Agent comptable (direction ou encadrement) ou accès complet."""
+    if est_admin_daaf(user):
+        return True
+    return user_direction_code(user) == "AC" and user_tier(user) in ("direction", "encadrement")
+
+
+class LectureFinanceEcritureComptable(permissions.BasePermission):
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return est_membre_finance(request.user)
+        return est_admin_comptable(request.user)

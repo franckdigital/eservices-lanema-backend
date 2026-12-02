@@ -1,0 +1,65 @@
+"""Accès du personnel du pôle financier à la facturation du laboratoire (espace finance DAAF)."""
+from django.contrib.auth.models import User
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from clients.models import ClientProfile, LaboRolePermission
+from clients.permissions_catalog import user_has_permission
+from core.models import Direction, UserProfile
+
+
+def compte(username, role, direction):
+    u = User.objects.create_user(username, f"{username}@test.ci", "x")
+    UserProfile.objects.update_or_create(user=u, defaults={"role": role, "direction": direction})
+    u.refresh_from_db()
+    return u
+
+
+class AccesFacturationLaboTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.sf = Direction.objects.create(nom="DAAF — Service financier")
+        cls.ac = Direction.objects.create(nom="Agence comptable")
+        cls.deal = Direction.objects.create(nom="Direction des Essais et Analyses de Laboratoire")
+        cls.autre = Direction.objects.create(nom="Autre direction")
+
+    def moi(self, u):
+        c = APIClient()
+        c.force_authenticate(u)
+        return c.get("/api/auth/me/").data
+
+    def test_personnel_financier_recoit_le_role_comptable(self):
+        for direction, role, nom in ((self.sf, "AGENT", "agent_sf"), (self.sf, "CHEF_SERVICE", "resp_sf"), (self.ac, "AGENT", "agent_ac")):
+            d = self.moi(compte(nom, role, direction))
+            self.assertEqual(d["other_access"]["role"], "COMPTABLE", nom)
+            self.assertEqual(ClientProfile.objects.get(user__username=nom).role, "COMPTABLE")
+
+    def test_comportement_inchange_pour_la_dea_et_les_autres_directions(self):
+        self.assertEqual(self.moi(compte("directeur_dea", "DIRECTEUR", self.deal))["other_access"]["role"], "ADMIN")
+        self.assertEqual(self.moi(compte("agent_dea", "AGENT", self.deal))["other_access"]["role"], "GESTIONNAIRE")
+        self.assertIsNone(self.moi(compte("agent_autre", "AGENT", self.autre))["other_access"])
+        self.assertEqual(self.moi(compte("admin", "ADMIN", self.autre))["other_access"]["role"], "ADMIN")
+
+    def test_un_profil_laboratoire_existant_n_est_pas_modifie(self):
+        u = compte("compta_labo", "AGENT", self.sf)
+        ClientProfile.objects.create(user=u, role="TECHNICIEN")
+        self.assertEqual(self.moi(u)["other_access"]["role"], "TECHNICIEN")
+
+    def test_le_comptable_administre_proformas_et_bons_de_commande(self):
+        u = compte("agent_sf", "AGENT", self.sf)
+        self.moi(u)
+        u.refresh_from_db()
+        for code in ("admin.proformas", "admin.bons_commande", "facturation.view", "facturation.manage", "facturation.encaisser"):
+            self.assertTrue(user_has_permission(u, code), code)
+        self.assertFalse(user_has_permission(u, "facturation.valider_responsable"))  # la signature du responsable reste au laboratoire
+        self.assertFalse(user_has_permission(u, "essais.manage"))  # et le comptable ne gère pas les essais
+        tech = User.objects.create_user("tech", password="x")
+        ClientProfile.objects.create(user=tech, role="TECHNICIEN")
+        for code in ("facturation.view", "admin.proformas", "admin.bons_commande"):
+            self.assertFalse(user_has_permission(tech, code), code)  # le personnel technique n'a aucun accès à la facturation
+
+    def test_gestionnaire_garde_la_signature_du_responsable(self):
+        g = User.objects.create_user("gest", password="x")
+        ClientProfile.objects.create(user=g, role="GESTIONNAIRE")
+        self.assertTrue(user_has_permission(g, "facturation.valider_responsable"))
+        self.assertTrue(LaboRolePermission.objects.filter(role="COMPTABLE", permission_code="admin.proformas", is_granted=True).exists())

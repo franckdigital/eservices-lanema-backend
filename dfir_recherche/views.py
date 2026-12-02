@@ -23,14 +23,25 @@ DFIR_ENCADREMENT = direction_permission('DFIR', min_tier='encadrement')
 DFIR_MEMBRE = direction_permission('DFIR')
 
 
+def _collaborations_lot7(date_debut=None, date_fin=None):
+    """Collaborations du répertoire des partenariats (Lot 7), en cours ou réalisées."""
+    from dfir_partenariats.models import Collaboration
+
+    qs = Collaboration.objects.filter(statut__in=("EN_COURS", "REALISEE"))
+    if date_debut and date_fin:
+        qs = qs.filter(date_debut__range=(date_debut, date_fin))
+    return qs.count()
+
+
 def compute_recherche_kpis(date_debut=None, date_fin=None):
     """Calcule les 8 KPI Recherche (categorie 5) de la DFIR. Reutilisable
     directement par le tableau de bord DFIR."""
-    projets = ProjetRecherche.objects.all()
+    # Lot 4 : les propositions non validées et les publications non publiées ne comptent pas
+    projets = ProjetRecherche.objects.exclude(statut__in=("PROPOSE", "EN_VALIDATION", "REJETE"))
     if date_debut and date_fin:
         projets = projets.filter(date_debut__date__range=(date_debut, date_fin))
 
-    publications = PublicationScientifique.objects.all()
+    publications = PublicationScientifique.objects.filter(statut="PUBLIEE")
     if date_debut and date_fin:
         publications = publications.filter(date_publication__range=(date_debut, date_fin))
 
@@ -56,7 +67,7 @@ def compute_recherche_kpis(date_debut=None, date_fin=None):
         "nombre_publications": publications.count(),
         "nombre_rapports_valides": rapports.filter(valide=True).count(),
         "nombre_recommandations_appliquees": recommandations.filter(appliquee=True).count(),
-        "nombre_collaborations": collaborations.count(),
+        "nombre_collaborations": collaborations.count() + _collaborations_lot7(date_debut, date_fin),
         "taux_realisation_projets_recherche": taux_realisation,
     }
 

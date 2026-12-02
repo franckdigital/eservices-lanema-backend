@@ -30,6 +30,10 @@ PERMISSION_CATALOG = [
     ("qualite.view", "Voir la qualite", "Qualite"),
     ("qualite.manage", "Gerer la qualite", "Qualite"),
 
+    ("referentiels.view", "Voir les referentiels et methodes d'analyse", "Referentiels"),
+    ("referentiels.manage", "Gerer les referentiels et methodes d'analyse", "Referentiels"),
+    ("referentiels.valider", "Valider les methodes et limites (responsable scientifique)", "Referentiels"),
+
     ("stock.view", "Voir le stock", "Stock"),
     ("stock.manage", "Gerer le stock", "Stock"),
 
@@ -59,6 +63,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "facturation.view", "facturation.manage",
         "facturation.valider_paiement", "facturation.valider_responsable", "facturation.encaisser",
         "qualite.view", "qualite.manage",
+        "referentiels.view", "referentiels.manage", "referentiels.valider",
         "stock.view", "stock.manage",
         "reporting.view",
         "notifications.view",
@@ -69,6 +74,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "essais.view", "essais.manage",
         "metrologie.view",
         "qualite.view",
+        "referentiels.view",
         "notifications.view",
     ],
     "COMPTABLE": [
@@ -76,6 +82,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "clients.view",
         "facturation.view", "facturation.manage",
         "facturation.valider_paiement", "facturation.encaisser",
+        "admin.proformas", "admin.bons_commande",
         "reporting.view",
         "notifications.view",
     ],
@@ -88,6 +95,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "clients.view",
         "echantillons.view", "echantillons.manage",
         "qualite.view",
+        "referentiels.view",
         "notifications.view",
     ],
 }

@@ -32,7 +32,7 @@ def compute_formateurs_kpis(date_debut=None, date_fin=None):
         sessions_formateur = sessions.filter(formateur_id=formateur_id)
         formateur = FormateurDFIR.objects.filter(id=formateur_id).select_related("user").first()
         par_formateur.append({
-            "formateur": (formateur.user.get_full_name() or formateur.user.username) if formateur else str(formateur_id),
+            "formateur": formateur.nom_complet if formateur else str(formateur_id),
             "formations_animees": sessions_formateur.filter(statut="TERMINEE").count(),
             "sessions_en_cours": sessions_formateur.filter(statut="EN_COURS").count(),
         })

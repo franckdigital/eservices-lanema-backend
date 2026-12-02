@@ -15,7 +15,7 @@ class FormationSerializer(serializers.ModelSerializer):
 
 class SessionFormationSerializer(serializers.ModelSerializer):
     formation_titre = serializers.CharField(source="formation.titre", read_only=True)
-    formateur_nom = serializers.CharField(source="formateur.user.username", read_only=True, default=None)
+    formateur_nom = serializers.CharField(source="formateur.nom_complet", read_only=True, default=None)
     entreprise_nom = serializers.CharField(source="entreprise.nom", read_only=True, default=None)
 
     class Meta:
@@ -61,8 +61,7 @@ class EvaluationSatisfactionDetailSerializer(serializers.ModelSerializer):
     def get_formateur_nom(self, obj):
         if not obj.session.formateur:
             return None
-        user = obj.session.formateur.user
-        return user.get_full_name() or user.username
+        return obj.session.formateur.nom_complet
 
     def get_deja_evalue(self, obj):
         return obj.date_evaluation is not None

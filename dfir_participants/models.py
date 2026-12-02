@@ -8,6 +8,13 @@ class EntrepriseDFIR(models.Model):
     contact = models.CharField(max_length=255, blank=True)
     actif = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Lot 6 DFIR
+    tiers = models.ForeignKey("referentiels.Tiers", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                              help_text="Fiche client du référentiel des tiers (facturation par le Service financier)")
+    email = models.EmailField(blank=True)
+    telephone = models.CharField(max_length=40, blank=True)
+    adresse = models.CharField(max_length=255, blank=True)
+    ville = models.CharField(max_length=100, blank=True)
 
     class Meta:
         ordering = ["nom"]
@@ -39,3 +46,19 @@ class ParticipantDFIR(models.Model):
 
     def __str__(self) -> str:  # pragma: no cover
         return f"{self.prenom} {self.nom}".strip()
+
+
+
+class ContactEntreprise(models.Model):
+    entreprise = models.ForeignKey(EntrepriseDFIR, on_delete=models.CASCADE, related_name="contacts")
+    nom = models.CharField(max_length=255)
+    fonction = models.CharField(max_length=255, blank=True)
+    email = models.EmailField(blank=True)
+    telephone = models.CharField(max_length=40, blank=True)
+    principal = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-principal", "nom"]
+
+    def __str__(self) -> str:  # pragma: no cover
+        return self.nom

@@ -40,6 +40,15 @@ from .ocr_utils import extraire_texte_document
 DG_GED_MEMBRE = direction_permission('DG_GED')
 
 
+def _garde_dfir(request, doc, minimum, auteur_ok=False):
+    """Documents de la DFIR : droits de la matrice DFIR (module GED). Sans effet pour les autres documents et pour les administrateurs de l'archive."""
+    from dfir_socle import ged as dfir_ged
+
+    if _is_ged_admin(request.user) or not dfir_ged.est_dfir(doc):
+        return
+    dfir_ged.exiger(request.user, minimum, doc, auteur_ok)
+
+
 def _is_ged_admin(user):
     """Service Information & Documentation, Direction Générale, ou Admin :
     voit et administre l'intégralité de l'archive GED, tous modules confondus."""
@@ -100,6 +109,10 @@ def _peut_acceder(user, document):
 
     if role == 'ADMIN':
         return True
+    from dfir_socle import ged as dfir_ged
+
+    if dfir_ged.est_dfir(document):  # documents de la DFIR : matrice DFIR
+        return dfir_ged.peut_voir(user, document)
     if document.auteur == user:
         return True
     if document.confidentialite == 'public':
@@ -174,8 +187,24 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 est_supprime=False,
             )
 
+        if not (_is_ged_admin(user) or role == 'ADMIN'):
+            # Documents de la DFIR : visibles selon la matrice DFIR (les autres directions n'y accèdent que s'ils sont publics ou ouverts)
+            from dfir_socle import ged as dfir_ged
+
+            dfir = dfir_ged.q_dfir()
+            visibles = dfir_ged.visibilite(user)
+            qs = Document.objects.filter(Q(pk__in=qs.values('pk')) | (dfir & visibles), est_supprime=False).exclude(dfir & ~visibles)
+
         # Filtres optionnels
         params = self.request.query_params
+        if params.get('espace') == 'dfir':
+            from dfir_socle import ged as dfir_ged
+
+            qs = qs.filter(dfir_ged.q_dfir())
+        if params.get('dossier_type') and params.get('dossier_id'):
+            from dfir_socle import ged as dfir_ged
+
+            qs = qs.filter(content_type=dfir_ged.dossier_ct(params['dossier_type']), object_id=params['dossier_id'])
         if params.get('statut'):
             qs = qs.filter(statut=params['statut'])
         if params.get('categorie'):
@@ -206,14 +235,37 @@ class DocumentViewSet(viewsets.ModelViewSet):
         return qs.distinct()
 
     def perform_create(self, serializer):
-        doc = serializer.save(auteur=self.request.user)
+        from dfir_socle import ged as dfir_ged
+
+        r, extra = self.request, {}
+        cat = serializer.validated_data.get('categorie')
+        ct = serializer.validated_data.get('content_type')
+        dans_dfir = (r.data.get('espace') == 'dfir' or bool(r.data.get('dossier_type')) or (cat is not None and cat.pk in set(dfir_ged.ids_categories()))
+                     or (ct is not None and ct.app_label.startswith('dfir_')))
+        if dans_dfir:
+            extra = dfir_ged.preparer_creation(r.user, serializer.validated_data, r.data.get('espace'), r.data.get('dossier_type'), r.data.get('dossier_id'),
+                                               controle_droits=not _is_ged_admin(r.user))
+        doc = serializer.save(auteur=self.request.user, **extra)
         _log(doc, self.request.user, 'creation', request=self.request)
         _extraire_et_sauver_texte(doc)
+
+    def perform_update(self, serializer):
+        from dfir_socle import ged as dfir_ged
+
+        doc, d = serializer.instance, serializer.validated_data
+        _garde_dfir(self.request, doc, 2, auteur_ok=True)
+        cat = d.get('categorie')
+        if cat is not None and cat.pk in set(dfir_ged.ids_categories()) and not _is_ged_admin(self.request.user):
+            dfir_ged.exiger(self.request.user, 2)
+        if 'statut' in d and d['statut'] != doc.statut:
+            _garde_dfir(self.request, doc, 3)
+        serializer.save()
 
     def destroy(self, request, *args, **kwargs):
         """Suppression douce : envoie à la corbeille plutôt que de supprimer
         définitivement (récupérable via /restaurer/)."""
         doc = self.get_object()
+        _garde_dfir(request, doc, 3, auteur_ok=True)
         doc.est_supprime = True
         doc.supprime_le = timezone.now()
         doc.supprime_par = request.user
@@ -271,6 +323,10 @@ class DocumentViewSet(viewsets.ModelViewSet):
         except ContentType.DoesNotExist:
             return Response({'error': 'Type d\'objet inconnu.'}, status=400)
 
+        if app_label.startswith('dfir_') and not _is_ged_admin(request.user):
+            from dfir_socle import ged as dfir_ged
+
+            dfir_ged.exiger(request.user, 2)
         doc = Document.objects.create(
             titre=request.data.get('titre') or fichier.name,
             description=request.data.get('description', ''),
@@ -371,6 +427,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
         if nouveau_statut not in dict(Document.STATUT_CHOICES):
             return Response({'error': 'Statut invalide.'}, status=400)
+        _garde_dfir(request, doc, 2 if nouveau_statut == 'en_validation' else 3, auteur_ok=nouveau_statut == 'en_validation')
         if nouveau_statut not in transitions_valides.get(doc.statut, []):
             return Response(
                 {'error': f"Transition {doc.statut} → {nouveau_statut} non autorisée."},
@@ -392,6 +449,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def archiver(self, request, pk=None):
         """Archive légalement le document et génère un certificat SHA256."""
         doc = self.get_object()
+        _garde_dfir(request, doc, 3)
         if doc.statut == 'archive':
             return Response({'error': 'Document déjà archivé.'}, status=400)
 
@@ -467,6 +525,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def nouvelle_version(self, request, pk=None):
         """Téléverse une nouvelle version du document."""
         doc_original = self.get_object()
+        _garde_dfir(request, doc_original, 2, auteur_ok=True)
         fichier = request.FILES.get('fichier')
         commentaire = request.data.get('commentaire', '')
         if not fichier:
@@ -517,6 +576,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def creer_lien_partage(self, request, pk=None):
         doc = self.get_object()
+        _garde_dfir(request, doc, 3)
         if not _peut_acceder(request.user, doc):
             return Response({'detail': 'Accès refusé.'}, status=403)
         mot_de_passe = request.data.get('mot_de_passe', '')
@@ -546,6 +606,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def demander_destruction(self, request, pk=None):
         doc = self.get_object()
+        _garde_dfir(request, doc, 3)
         if doc.statut != 'archive':
             return Response({'error': "Seul un document archivé peut faire l'objet d'une demande de destruction."}, status=400)
         demande = DemandeDestruction.objects.create(
@@ -561,6 +622,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def accorder_acces(self, request, pk=None):
         doc = self.get_object()
+        _garde_dfir(request, doc, 3)
         user_id = request.data.get('user_id')
         droit = request.data.get('droit', 'lecture')
         if not user_id:
@@ -579,6 +641,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def revoquer_acces(self, request, pk=None):
         doc = self.get_object()
+        _garde_dfir(request, doc, 3)
         user_id = request.data.get('user_id')
         DocumentAccess.objects.filter(document=doc, user_id=user_id).delete()
         return Response({'detail': 'Accès révoqué.'})
@@ -606,7 +669,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def stats(self, request):
-        qs = self.get_queryset()
+        qs = self.get_queryset().order_by()  # sans tri : avec distinct(), le tri par défaut éclatait les regroupements
         stats = {
             'total_documents': qs.count(),
             'par_statut': list(qs.values('statut').annotate(count=Count('id'))),

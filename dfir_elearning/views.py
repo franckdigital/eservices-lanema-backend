@@ -81,7 +81,7 @@ class MonEspaceView(APIView):
 
         formations_data = []
         for formation in formations:
-            lecons = formation.lecons.all()
+            lecons = formation.lecons.filter(publiee=True)  # Lot 8 : leçons publiées seulement
             formations_data.append({
                 "id": formation.id,
                 "titre": formation.titre,
@@ -148,7 +148,9 @@ class CertificatPDFView(APIView):
         if not (is_owner or is_staff):
             return Response({"detail": "Accès refusé"}, status=403)
 
-        pdf_bytes = self._render_pdf(certificat)
+        from dfir_formations.documents import attestation_pdf
+
+        pdf_bytes = attestation_pdf(certificat)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'inline; filename="certificat-{certificat.numero}.pdf"'
         return response
@@ -209,5 +211,7 @@ class CertificatVerifyView(APIView):
         except (CertificatFormation.DoesNotExist, ValueError):
             return Response({"valide": False, "detail": "Certificat introuvable ou invalide."}, status=404)
         data = CertificatVerifySerializer(certificat).data
-        data["valide"] = True
+        data["valide"] = not certificat.annule
+        if certificat.annule:
+            data["detail"] = "Ce document a été annulé par le LANEMA."
         return Response(data)

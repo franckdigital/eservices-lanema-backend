@@ -115,6 +115,10 @@ urlpatterns = [
     path('api/labo/demandes/', include('demandes.urls')),
     path('api/labo/facturation/', include('facturation.urls')),
     path('api/labo/metrologie/', include('metrologie.urls')),
+    path('api/labo/referentiels/', include('labo_referentiels.urls')),
+    path('api/labo/reception/', include('labo_reception.urls')),
+    path('api/labo/fiches/', include('labo_fiches.urls')),
+    path('api/labo/qualite/', include('labo_qualite.urls')),
     path('api/labo/qualite/', include('qualite.urls')),
     path('api/labo/reporting/', include('reporting.urls')),
     path('api/labo/notifications/', include('notifications.urls')),
@@ -139,6 +143,17 @@ urlpatterns = [
     # Systeme financier integre - Lot 1 (referentiels, circuits de validation, audit)
     path('api/finance/referentiels/', include('referentiels.urls')),
     path('api/finance/workflow/', include('workflow.urls')),
+    path('api/finance/budget/', include('budget.urls')),
+    path('api/finance/depenses/', include('expenses.urls')),
+    path('api/finance/recettes/', include('revenue.urls')),
+    path('api/finance/tresorerie/', include('treasury.urls')),
+    path('api/finance/comptabilite/', include('public_accounting.urls')),
+    path('api/finance/marches/', include('procurement.urls')),
+    path('api/finance/patrimoine/', include('assets.urls')),
+    path('api/finance/stocks/', include('inventory.urls')),
+    path('api/finance/personnel/', include('payroll.urls')),
+    path('api/finance/analytique/', include('analytique.urls')),
+    path('api/finance/pilotage/', include('pilotage.urls')),
 
     # KPI decisionnels DAE (Direction de l'Aeronautique)
     path('api/dae/clients/', include('aero_clients.urls')),
@@ -163,6 +178,8 @@ urlpatterns = [
     path('api/dmct/', include('dmct_dashboard.urls')),
 
     # KPI decisionnels DFIR (Direction Formation, Innovation et Recherche)
+    path('api/dfir/socle/', include('dfir_socle.urls')),
+    path('api/dfir/partenariats/', include('dfir_partenariats.urls')),
     path('api/dfir/participants/', include('dfir_participants.urls')),
     path('api/dfir/formateurs/', include('dfir_formateurs.urls')),
     path('api/dfir/formations/', include('dfir_formations.urls')),
@@ -171,6 +188,9 @@ urlpatterns = [
     path('api/dfir/assistance/', include('dfir_assistance.urls')),
     path('api/dfir/qualite/', include('dfir_qualite.urls')),
     path('api/dfir/finance/', include('dfir_finance.urls')),
+    path('api/dfir/pilotage/', include('dfir_pilotage.urls')),
+    path('api/dfir/portail/', include('dfir_portail.urls')),
+    path('api/dfir/externe/v1/', include(('dfir_pilotage.urls_externe', 'dfir_externe'))),
     path('api/dfir/elearning/', include('dfir_elearning.urls')),
     path('api/dfir/email/', include('dfir_email.urls')),
     path('api/dfir/', include('dfir_dashboard.urls')),

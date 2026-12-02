@@ -9,6 +9,12 @@ class Caisse(models.Model):
     )
     solde_initial = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     actif = models.BooleanField(default=True)
+    # Lot 5 : caisses autorisées
+    plafond = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True, help_text="Encaisse maximale autorisée")
+    seuil_alerte = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True, help_text="Alerte si l'encaisse passe sous ce seuil")
+    compte_comptable = models.ForeignKey(
+        "comptabilite_ecritures.CompteComptable", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", help_text="Compte SYSCOHADA (ex. 571)",
+    )
 
     class Meta:
         ordering = ["nom"]
@@ -29,6 +35,8 @@ class MouvementCaisse(models.Model):
     date_mouvement = models.DateTimeField(auto_now_add=True)
     motif = models.CharField(max_length=255, blank=True)
     justificatif = models.FileField(upload_to="comptabilite/caisse/", null=True, blank=True)
+    reference = models.CharField(max_length=100, blank=True)
+    saisi_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-date_mouvement"]

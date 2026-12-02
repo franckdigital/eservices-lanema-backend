@@ -32,7 +32,15 @@ def _profile(user):
     return getattr(user, "profile", None)
 
 
-def est_qualifie(user, approbateur, demandeur=None):
+# Fonctions métier déclarées par les modules (ex. DFIR) : code -> (est_titulaire(user) -> bool, titulaires() -> iterable d'utilisateurs).
+RESOLVEURS_FONCTION = {}
+
+
+def enregistrer_fonction(code, est_titulaire, titulaires_fn):
+    RESOLVEURS_FONCTION[code] = (est_titulaire, titulaires_fn)
+
+
+def est_qualifie(user, approbateur, demandeur=None, fonction=""):
     """Vrai si `user` exerce, par sa fonction, le rôle d'approbateur demandé."""
     if not user or not user.is_active:
         return False
@@ -49,6 +57,9 @@ def est_qualifie(user, approbateur, demandeur=None):
         return p.role == "DIRECTEUR" and bool(p.direction_generale_id)
     if approbateur == "SUPERIEUR":
         return user in superieurs_de(demandeur) if demandeur else False
+    if approbateur == "FONCTION":
+        r = RESOLVEURS_FONCTION.get(fonction)
+        return bool(r and r[0](user))
     return False
 
 
@@ -74,7 +85,7 @@ def superieurs_de(demandeur):
     return []
 
 
-def titulaires(approbateur, demandeur=None):
+def titulaires(approbateur, demandeur=None, fonction=""):
     """Utilisateurs qualifiés pour l'approbateur donné."""
     if approbateur == "SUPERIEUR":
         return superieurs_de(demandeur) if demandeur else []
@@ -85,6 +96,9 @@ def titulaires(approbateur, demandeur=None):
         return list(User.objects.filter(is_active=True, profile__role__in=ROLES_RESP_FINANCIER, profile__direction__nom__in=_noms_direction("DAAF_SF")))
     if approbateur == "DG":
         return list(User.objects.filter(is_active=True, profile__role="DIRECTEUR", profile__direction_generale__isnull=False))
+    if approbateur == "FONCTION":
+        r = RESOLVEURS_FONCTION.get(fonction)
+        return [u for u in (r[1]() if r else []) if u.is_active]
     return []
 
 
@@ -98,7 +112,7 @@ def delegataires(etape, demandeur=None, jour=None):
     if not etape.delegable:
         return []
     jour = jour or timezone.localdate()
-    tit = {u.pk for u in titulaires(etape.approbateur, demandeur)}
+    tit = {u.pk for u in titulaires(etape.approbateur, demandeur, etape.fonction)}
     return [d.delegataire for d in _delegations_actives(etape.circuit, jour) if d.delegant_id in tit and d.delegataire.is_active]
 
 
@@ -117,12 +131,12 @@ def peut_decider(user, instance):
     e = etape_courante(instance)
     if e is None:
         return False, None
-    if est_qualifie(user, e.approbateur, instance.demandeur):
+    if est_qualifie(user, e.approbateur, instance.demandeur, e.fonction):
         return True, None
     if e.delegable:
         jour = timezone.localdate()
         for d in _delegations_actives(instance.circuit, jour):
-            if d.delegataire_id == user.pk and d.delegant_id != instance.demandeur_id and est_qualifie(d.delegant, e.approbateur, instance.demandeur):
+            if d.delegataire_id == user.pk and d.delegant_id != instance.demandeur_id and est_qualifie(d.delegant, e.approbateur, instance.demandeur, e.fonction):
                 return True, d.delegant
     if user.is_superuser:
         return True, None
@@ -152,7 +166,7 @@ def _notifier_etape(instance):
     e = etape_courante(instance)
     if e is None:
         return
-    dest = {u.pk: u for u in titulaires(e.approbateur, instance.demandeur)}
+    dest = {u.pk: u for u in titulaires(e.approbateur, instance.demandeur, e.fonction)}
     for u in delegataires(e, instance.demandeur):
         dest[u.pk] = u
     dest.pop(instance.demandeur_id, None)
@@ -210,3 +224,23 @@ def decider(instance, user, decision, commentaire="", request=None):
     else:
         _notifier_etape(instance)
     return instance
+
+
+def debut_etape_courante(instance):
+    """Date de début de l'étape courante : dernière approbation, sinon création de la demande."""
+    derniere = instance.actions.filter(decision="APPROUVE").order_by("-created_at").values_list("created_at", flat=True).first()
+    return derniere or instance.created_at
+
+
+def en_retard(qs=None, maintenant=None):
+    """Instances en cours dont l'étape courante dépasse son délai de traitement : [(instance, etape, jours_de_retard)]."""
+    maintenant = maintenant or timezone.now()
+    res = []
+    for inst in (qs if qs is not None else InstanceValidation.objects.filter(statut="EN_COURS")).select_related("circuit", "demandeur"):
+        e = etape_courante(inst)
+        if e is None or not e.delai_jours:
+            continue
+        ecoule = (maintenant - debut_etape_courante(inst)).days
+        if ecoule > e.delai_jours:
+            res.append((inst, e, ecoule - e.delai_jours))
+    return res

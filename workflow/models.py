@@ -7,6 +7,7 @@ APPROBATEUR_CHOICES = [
     ("DAAF", "DAAF"),
     ("AGENT_COMPTABLE", "Agent comptable"),
     ("DG", "Directeur général"),
+    ("FONCTION", "Titulaire d'une fonction métier (ex. DFIR)"),
 ]
 
 
@@ -43,6 +44,8 @@ class EtapeCircuit(models.Model):
     montant_min = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     montant_max = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True, help_text="Vide = sans plafond")
     delegable = models.BooleanField(default=False, help_text="Peut être exercée par un délégataire du titulaire")
+    fonction = models.CharField(max_length=40, blank=True, help_text="Code de la fonction métier quand l'approbateur est « FONCTION » (ex. DFIR_CHEF_FORMATION)")
+    delai_jours = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Délai de traitement de l'étape (jours) ; vide = sans délai")
 
     class Meta:
         ordering = ["circuit", "ordre", "id"]
@@ -133,6 +136,7 @@ class JournalOperation(models.Model):
         ("OPEN", "Ouverture"),
         ("LOCK", "Verrouillage"),
         ("SYNC", "Synchronisation"),
+        ("VIEW", "Consultation de données sensibles"),
         ("OTHER", "Autre"),
     ]
 

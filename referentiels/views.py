@@ -8,7 +8,7 @@ from comptabilite_ecritures.models import CompteComptable, JournalComptable
 from workflow.audit import AuditMixin, journaliser
 
 from .models import Devise, ExerciceBudgetaire, Parametre, TauxChange, Tiers
-from .permissions import LectureFinance, LectureFinanceEcritureEncadrement
+from .permissions import LectureFinance, LectureFinanceEcritureComptable, LectureFinanceEcritureEncadrement
 from .serializers import (
     CompteSerializer, DeviseSerializer, ExerciceSerializer, JournalComptableSerializer,
     ParametreSerializer, TauxChangeSerializer, TiersSerializer,
@@ -124,7 +124,7 @@ class PlanComptableViewSet(AuditMixin, viewsets.ModelViewSet):
 
     queryset = CompteComptable.objects.all()
     serializer_class = CompteSerializer
-    permission_classes = [LectureFinance]
+    permission_classes = [LectureFinanceEcritureComptable]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -139,4 +139,4 @@ class PlanComptableViewSet(AuditMixin, viewsets.ModelViewSet):
 class JournauxComptablesViewSet(AuditMixin, viewsets.ModelViewSet):
     queryset = JournalComptable.objects.all()
     serializer_class = JournalComptableSerializer
-    permission_classes = [LectureFinance]
+    permission_classes = [LectureFinanceEcritureComptable]

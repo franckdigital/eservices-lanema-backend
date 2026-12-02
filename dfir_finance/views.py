@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.db.models import Avg, Sum
 from rest_framework import permissions, viewsets
 from rest_framework.response import Response
@@ -14,6 +16,15 @@ from .serializers import FactureDFIRSerializer
 # pas casser le tableau de bord DFIR existant.
 DFIR_DIRECTION = direction_permission('DFIR', feature_key='dfir_view_finance')
 DFIR_MEMBRE = direction_permission('DFIR')
+
+
+def _annee_complete(debut, fin):
+    """Année civile si la période couvre exactement une année (1er janvier au 31 décembre), sinon None."""
+    try:
+        d, f = (x if hasattr(x, "year") else date.fromisoformat(str(x)[:10]) for x in (debut, fin))
+    except (TypeError, ValueError):
+        return None
+    return d.year if (d.month, d.day, f.month, f.day, d.year) == (1, 1, 12, 31, f.year) else None
 
 
 def compute_financiers_kpis(date_debut=None, date_fin=None):
@@ -65,7 +76,7 @@ def compute_financiers_kpis(date_debut=None, date_fin=None):
         )
         formateur_session = sessions.filter(formateur_id=formateur_id).select_related("formateur__user").first()
         nom = (
-            formateur_session.formateur.user.get_full_name() or formateur_session.formateur.user.username
+            formateur_session.formateur.nom_complet
         ) if formateur_session and formateur_session.formateur else str(formateur_id)
         revenus_par_formateur.append({"formateur": nom, "chiffre_affaires": ca_formateur})
 
@@ -73,6 +84,27 @@ def compute_financiers_kpis(date_debut=None, date_fin=None):
     taux_recouvrement = (
         round(factures_payees.count() / total_factures * 100, 1) if total_factures else None
     )
+
+    # Lot 10 : les titres de recettes et encaissements du système financier s'ajoutent à l'ancien module de factures.
+    from . import services
+
+    ajout = services.encaissements_par_type(date_debut, date_fin)
+    ca_formations += ajout["FORMATION"]
+    ca_assistance += ajout["ASSISTANCE"]
+    ca_recherche += ajout["RECHERCHE"]
+    annee = _annee_complete(date_debut, date_fin)
+    if not (date_debut and date_fin) or annee:
+        rent = services.rentabilite(annee)
+        if rent["cout_moyen_formation"] is not None:
+            cout_moyen_formation = float(rent["cout_moyen_formation"])
+        if rent["formations"]:
+            rentabilite_par_programme = [{"formation": f["libelle"], "chiffre_affaires": float(f["produits_ht"]), "cout": float(f["couts"]), "rentabilite": float(f["marge"])}
+                                         for f in rent["formations"] if f["produits_ht"] or f["couts"]]
+        if rent["formateurs"]:
+            revenus_par_formateur = [{"formateur": f["formateur"], "chiffre_affaires": float(f["produits_ht"])} for f in rent["formateurs"]]
+    rec = services.recouvrement()
+    if rec["taux"] is not None:
+        taux_recouvrement = rec["taux"]
 
     return {
         "chiffre_affaires_formations": ca_formations,

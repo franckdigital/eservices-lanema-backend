@@ -30,6 +30,7 @@ COMPTES = [
     ("40", "Fournisseurs et comptes rattachés", "PASSIF"), ("401", "Fournisseurs, dettes en compte", "PASSIF"),
     ("41", "Clients et comptes rattachés", "ACTIF"), ("411", "Clients", "ACTIF"),
     ("42", "Personnel", "PASSIF"), ("43", "Organismes sociaux", "PASSIF"), ("44", "État et collectivités publiques", "PASSIF"),
+    ("443", "État, TVA facturée", "PASSIF"), ("445", "État, TVA récupérable", "ACTIF"),
     ("45", "Organismes internationaux", "PASSIF"), ("46", "Associés et groupe", "PASSIF"),
     ("47", "Débiteurs et créditeurs divers", "ACTIF"), ("48", "Créances et dettes hors activités ordinaires", "ACTIF"),
     ("49", "Dépréciations et risques provisionnés (tiers)", "ACTIF"),
@@ -41,8 +42,8 @@ COMPTES = [
     ("58", "Régies d'avances, accréditifs et virements internes", "ACTIF"),
     ("59", "Dépréciations et risques provisionnés (trésorerie)", "ACTIF"),
     # Classe 6 - Charges des activités ordinaires
-    ("60", "Achats et variations de stocks", "CHARGE"), ("61", "Transports", "CHARGE"), ("62", "Services extérieurs A", "CHARGE"),
-    ("63", "Services extérieurs B", "CHARGE"), ("64", "Impôts et taxes", "CHARGE"), ("65", "Autres charges", "CHARGE"),
+    ("60", "Achats et variations de stocks", "CHARGE"), ("605", "Autres achats", "CHARGE"), ("61", "Transports", "CHARGE"), ("62", "Services extérieurs A", "CHARGE"),
+    ("63", "Services extérieurs B", "CHARGE"), ("631", "Frais bancaires", "CHARGE"), ("64", "Impôts et taxes", "CHARGE"), ("65", "Autres charges", "CHARGE"),
     ("66", "Charges de personnel", "CHARGE"), ("661", "Rémunérations directes versées au personnel national", "CHARGE"),
     ("67", "Frais financiers et charges assimilées", "CHARGE"), ("68", "Dotations aux amortissements", "CHARGE"),
     ("69", "Dotations aux provisions et dépréciations", "CHARGE"),

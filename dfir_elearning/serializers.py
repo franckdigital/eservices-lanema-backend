@@ -83,7 +83,7 @@ class CertificatParticipantSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CertificatFormation
-        fields = ["id", "numero", "code_verification", "date_delivrance", "formation_titre"]
+        fields = ["id", "numero", "type_document", "annule", "code_verification", "date_delivrance", "formation_titre"]
 
 
 class CertificatVerifySerializer(serializers.ModelSerializer):
@@ -93,4 +93,4 @@ class CertificatVerifySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CertificatFormation
-        fields = ["numero", "participant_nom", "formation_titre", "date_delivrance"]
+        fields = ["numero", "type_document", "participant_nom", "formation_titre", "date_delivrance", "annule"]

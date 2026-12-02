@@ -87,6 +87,10 @@ INSTALLED_APPS = [
     'laboratoire_core',
     'laboratoires',
     'dea_dashboard',
+    'labo_referentiels',
+    'labo_reception',
+    'labo_fiches',
+    'labo_qualite',
 
     # KPI decisionnels DG (services rattaches a la Direction Generale)
     'dg_communication',
@@ -103,6 +107,21 @@ INSTALLED_APPS = [
     'daaf_dashboard',
     'referentiels',
     'workflow',
+    'budget',
+    'expenses',
+    'revenue',
+    'treasury',
+    'public_accounting',
+    'procurement',
+    'assets',
+    'inventory',
+    'payroll',
+    'analytique',
+    'pilotage',
+    'dfir_socle',
+    'dfir_partenariats',
+    'dfir_pilotage',
+    'dfir_portail',
 
     # KPI decisionnels DAE (Direction de l'Aeronautique) - prefixe interne
     # "aero_" (et non "dae_") pour eviter toute confusion avec "dea_" (module labo)
@@ -350,6 +369,54 @@ CELERY_BEAT_SCHEDULE = {
     'watch-scan-folder-every-30-seconds': {
         'task': 'core.tasks_scanner.watch_scan_folder',
         'schedule': 30.0,
+    },
+    'alertes-tresorerie-chaque-jour': {
+        'task': 'treasury.notifier_alertes',
+        'schedule': 86400.0,
+    },
+    'alertes-marches-chaque-jour': {
+        'task': 'procurement.notifier_alertes',
+        'schedule': 86400.0,
+    },
+    'alertes-patrimoine-chaque-jour': {
+        'task': 'assets.notifier_alertes',
+        'schedule': 86400.0,
+    },
+    'alertes-stock-chaque-jour': {
+        'task': 'inventory.notifier_alertes',
+        'schedule': 86400.0,
+    },
+    'synthese-alertes-pilotage': {
+        'task': 'pilotage.notifier_alertes',
+        'schedule': 86400.0,
+    },
+    'labo-alerte-analyses-en-retard': {
+        'task': 'labo_reception.alerter_retards',
+        'schedule': 86400.0,
+    },
+    'labo-alerte-peremptions-etalonnages': {
+        'task': 'labo_qualite.alerter_peremptions',
+        'schedule': 86400.0,
+    },
+    'dfir-relance-retards': {
+        'task': 'dfir_socle.relancer_retards',
+        'schedule': 86400.0,
+    },
+    'dfir-partenariats-echeances': {
+        'task': 'dfir_partenariats.alerter_echeances',
+        'schedule': 86400.0,
+    },
+    'dfir-recherche-etapes-en-retard': {
+        'task': 'dfir_recherche.relancer_etapes',
+        'schedule': 86400.0,
+    },
+    'notifier-relances-chaque-jour': {
+        'task': 'revenue.notifier_relances',
+        'schedule': 86400.0,
+    },
+    'generer-depenses-recurrentes-chaque-jour': {
+        'task': 'expenses.generer_depenses_recurrentes',
+        'schedule': 86400.0,
     },
 }
 SCAN_WATCH_FOLDER = os.path.join(BASE_DIR, 'scan_entrant')
