@@ -34,6 +34,10 @@ PERMISSION_CATALOG = [
     ("referentiels.manage", "Gerer les referentiels et methodes d'analyse", "Referentiels"),
     ("referentiels.valider", "Valider les methodes et limites (responsable scientifique)", "Referentiels"),
 
+    ("resultats.verifier", "Verifier les resultats d'analyse (chef de service)", "Resultats et rapports"),
+    ("resultats.valider", "Valider les resultats d'analyse (sous-directeur)", "Resultats et rapports"),
+    ("rapports.editer", "Editer la page de garde et envoyer les rapports d'essai", "Resultats et rapports"),
+
     ("stock.view", "Voir le stock", "Stock"),
     ("stock.manage", "Gerer le stock", "Stock"),
 
@@ -64,6 +68,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "facturation.valider_paiement", "facturation.valider_responsable", "facturation.encaisser",
         "qualite.view", "qualite.manage",
         "referentiels.view", "referentiels.manage", "referentiels.valider",
+        "resultats.verifier", "rapports.editer",
         "stock.view", "stock.manage",
         "reporting.view",
         "notifications.view",
@@ -96,6 +101,27 @@ DEFAULT_ROLE_PERMISSIONS = {
         "echantillons.view", "echantillons.manage",
         "qualite.view",
         "referentiels.view",
+        "rapports.editer",
+        "notifications.view",
+    ],
+    "SOUS_DIRECTEUR": [
+        # Verifie et valide les resultats transmis par les chefs de service, puis transmet le rapport pour edition de la page de garde.
+        "dashboard.view",
+        "clients.view",
+        "echantillons.view",
+        "essais.view",
+        "qualite.view",
+        "referentiels.view", "referentiels.valider",
+        "resultats.valider",
+        "reporting.view",
+        "notifications.view",
+    ],
+    "SECRETAIRE": [
+        # Edite la page de garde des rapports d'essai valides et les envoie au client.
+        "dashboard.view",
+        "clients.view",
+        "echantillons.view",
+        "rapports.editer",
         "notifications.view",
     ],
 }

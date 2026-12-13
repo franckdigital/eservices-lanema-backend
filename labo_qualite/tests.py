@@ -16,7 +16,7 @@ from stock.models import Alerte, Article, Lot, MouvementStock, Quarantaine, Sort
 from . import controle, moyens
 from .models import ControleQualite, CritereControle, SuiviNonConformite, UtilisationMoyen
 
-API = "/api/labo/qualite/"
+API = "/api/labo/controle-qualite/"
 AUJ = timezone.localdate
 
 

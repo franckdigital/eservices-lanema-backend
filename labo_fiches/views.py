@@ -2,10 +2,12 @@
 
 Droits du portail du laboratoire : gabarits referentiels.view / referentiels.manage (conception), referentiels.valider (validation) ;
 fiches remplies essais.view / essais.manage (saisie par les techniciens)."""
+from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework import permissions
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -18,10 +20,20 @@ from labo_referentiels.models import ImportFichier, MethodeAnalyse, ModeleFiche,
 from laboratoires.models import Laboratoire
 from workflow.audit import journaliser
 
-from . import moteur, services
-from .models import FicheSaisie, GabaritFiche, PieceFiche, VersionGabarit
+from . import exports, moteur, services
+from . import traitement as trt
+from .models import FicheSaisie, FicheTraitement, GabaritFiche, PieceFiche, PieceTraitement, VersionGabarit
 
 Conception, Saisie = droit("referentiels.view", "referentiels.manage"), droit("essais.view", "essais.manage")
+
+
+class ConsultationDossier(permissions.BasePermission):
+    """Lecture des documents d'analyse (PDF, Excel, scans de paillasse) depuis le dossier client : laboratoire, réception, secrétariat."""
+    def has_permission(self, request, view):
+        u = request.user
+        role = getattr(getattr(u, "client_profile", None), "role", None)
+        return bool(u and u.is_authenticated and request.method in permissions.SAFE_METHODS and role not in (None, "CLIENT", "FOURNISSEUR")
+                    and (user_has_permission(u, "essais.view") or user_has_permission(u, "echantillons.view")))
 
 
 def _nom(u):
@@ -71,7 +83,7 @@ def fiche_json(f, detail=False):
            "analyse": f.analyse_id, "analyse_libelle": a.libelle if a else None, "echantillon": f.echantillon.code_echantillon if f.echantillon_id else None,
            "designation": f.echantillon.designation if f.echantillon_id else None, "technicien": _nom(f.technicien), "technicien_id": f.technicien_id, "nb_erreurs": nb_err,
            "nb_alertes": len(f.anomalies) - nb_err, "non_conformes": len([c for c in f.conformites.values() if c.get("conforme") is False]), "created_at": f.created_at, "updated_at": f.updated_at,
-           "soumise_le": f.soumise_le}
+           "soumise_le": f.soumise_le, "traitement": f.traitement_id, "traitement_numero": f.traitement.numero if f.traitement_id else None}
     if detail:
         out.update({"structure": v.structure, "valeurs": f.valeurs, "calculs": f.calculs, "anomalies": f.anomalies, "conformites": f.conformites, "observations": f.observations,
                     "motif_correction": f.motif_correction, "soumise_par": _nom(f.soumise_par), "analyse_statut": a.statut if a else None, "methode": a.methode.code if a and a.methode_id else None,
@@ -335,3 +347,179 @@ class GabaritsAnalyseView(APIView):
         gabarits = sorted(qs, key=lambda g: (g.methode_id is None, g.code))
         return Response({"gabarits": [gabarit_json(g) for g in gabarits],
                          "fiches": [fiche_json(f) for f in a.fiches.select_related("version__gabarit", "echantillon", "technicien").exclude(statut="ANNULEE")]})
+
+
+# ---------------------------------------------------------------- Fiches de traitement des calculs (plusieurs paramètres par échantillon)
+def traitement_json(t, detail=False):
+    e = t.echantillon
+    fiches = [f for f in t.fiches.all() if f.statut != "ANNULEE"]
+    resultats = [r for f in fiches for r in f.conformites.values()]
+    out = {"id": t.pk, "numero": t.numero, "statut": t.statut, "statut_libelle": t.get_statut_display(), "echantillon": e.code_echantillon, "echantillon_id": e.pk,
+           "designation": e.designation, "client": exports._client(e), "fet": t.fiche_travaux.numero if t.fiche_travaux_id else None,
+           "service": t.service.nom if t.service_id else None, "technicien": _nom(t.technicien), "nb_parametres": len(fiches),
+           "nb_soumis": len([f for f in fiches if f.statut == "SOUMISE"]), "nb_scans": len([p for p in t.pieces.all() if p.type_piece == "PAILLASSE"]),
+           "non_conformes": len([r for r in resultats if r.get("conforme") is False]), "created_at": t.created_at, "updated_at": t.updated_at}
+    out.update({"transcription_verifiee": bool(t.transcription_verifiee_le), "transcription_par": _nom(t.transcription_verifiee_par), "transcription_le": t.transcription_verifiee_le,
+                "transcription_remarque": t.transcription_remarque})
+    if detail:
+        out.update({"observations": t.observations,
+                    "fiches": [{**fiche_json(f), "resultats": list(f.conformites.values()),
+                                "methode": f.analyse.methode.code if f.analyse_id and f.analyse.methode_id else (f.version.gabarit.methode.code if f.version.gabarit.methode_id else None),
+                                "analyse_statut": f.analyse.statut if f.analyse_id else None} for f in sorted(fiches, key=lambda x: x.id)],
+                    "pieces": [{"id": p.pk, "type": p.type_piece, "type_libelle": p.get_type_piece_display(), "nom": p.nom_original, "taille": p.taille, "legende": p.legende,
+                                "par": _nom(p.ajoute_par), "date": p.created_at, "est_image": p.nom_original.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))} for p in t.pieces.all()]})
+    return out
+
+
+def _qs_traitements():
+    return FicheTraitement.objects.select_related("echantillon__demande__client__client_profile", "fiche_travaux", "service", "technicien").prefetch_related("fiches", "pieces")
+
+
+class TraitementsView(APIView):
+    permission_classes = [Saisie]
+
+    def get(self, request):
+        p, qs = request.query_params, _qs_traitements()
+        if p.get("statut"):
+            qs = qs.filter(statut=p["statut"])
+        if p.get("mes") == "1":
+            qs = qs.filter(Q(technicien=request.user) | Q(fiches__technicien=request.user)).distinct()
+        if p.get("q"):
+            q = p["q"]
+            qs = qs.filter(Q(numero__icontains=q) | Q(echantillon__code_echantillon__icontains=q) | Q(echantillon__designation__icontains=q) | Q(fiche_travaux__numero__icontains=q)
+                           | Q(echantillon__demande__client__client_profile__raison_sociale__icontains=q)).distinct()
+        return Response([traitement_json(t) for t in qs[:300]])
+
+    def post(self, request):
+        from qualite.models import Echantillon
+
+        e = get_object_or_404(Echantillon, pk=request.data.get("echantillon"))
+        t = trt.creer(e, request.user, Laboratoire.objects.filter(pk=request.data.get("service") or 0).first())
+        journaliser(request, "CREATE", t)
+        return Response(traitement_json(t, True), status=201)
+
+
+class EchantillonsTraitementView(APIView):
+    """Échantillons pour lesquels ouvrir une fiche de traitement."""
+    permission_classes = [Saisie]
+
+    def get(self, request):
+        from qualite.models import Echantillon
+
+        qs = Echantillon.objects.exclude(statut__in=("REJETE", "ARCHIVE")).order_by("-id")
+        q = request.query_params.get("q")
+        if q:
+            qs = qs.filter(Q(code_echantillon__icontains=q) | Q(designation__icontains=q))
+        return Response([{"id": e.pk, "code": e.code_echantillon, "designation": e.designation, "traitement": next((t.pk for t in e.fiches_traitement.all()), None)}
+                         for e in qs.prefetch_related("fiches_traitement")[:50]])
+
+
+class TraitementView(APIView):
+    permission_classes = [Saisie]
+
+    def get(self, request, pk):
+        return Response(traitement_json(get_object_or_404(_qs_traitements(), pk=pk), True))
+
+    def patch(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        if "observations" in request.data:
+            t.observations = request.data["observations"] or ""
+            t.save(update_fields=["observations", "updated_at"])
+        return Response(traitement_json(t, True))
+
+
+class TraitementParametresView(APIView):
+    """Fiches validées ajoutables (GET) et ajout d'un paramètre, c'est-à-dire d'un bloc de calcul (POST)."""
+    permission_classes = [Saisie]
+
+    def get(self, request, pk):
+        return Response(trt.catalogue(get_object_or_404(FicheTraitement, pk=pk)))
+
+    def post(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        f = trt.ajouter_parametre(t, request.user, get_object_or_404(GabaritFiche, pk=request.data.get("gabarit")))
+        journaliser(request, "CREATE", f, changements={"traitement": t.numero})
+        return Response({"fiche": f.pk, **traitement_json(t, True)}, status=201)
+
+
+class TraitementPiecesView(APIView):
+    permission_classes = [Saisie]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def post(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        fichiers = request.FILES.getlist("fichiers") or request.FILES.getlist("fichier")  # plusieurs fiches de paillasse en un envoi
+        if not fichiers:
+            raise ValidationError({"fichier": "Fichier obligatoire."})
+        if len(fichiers) > 20:
+            raise ValidationError({"fichier": "20 fichiers maximum par envoi."})
+        with transaction.atomic():
+            for fch in fichiers:
+                p = trt.ajouter_piece(t, fch, request.user, request.data.get("type_piece") or "PAILLASSE", request.data.get("legende", ""))
+                journaliser(request, "CREATE", p, changements={"traitement": t.numero})
+        return Response(traitement_json(t, True), status=201)
+
+
+class PieceTraitementView(APIView):
+    permission_classes = [Saisie]
+
+    def get_permissions(self):
+        # consultation des scans depuis le dossier client ; la suppression reste réservée au laboratoire
+        return [ConsultationDossier()] if self.request.method in permissions.SAFE_METHODS else [Saisie()]
+
+    def get(self, request, pk, piece):
+        p = get_object_or_404(PieceTraitement, pk=piece, traitement_id=pk)
+        return FileResponse(p.fichier.open("rb"), as_attachment=False, filename=p.nom_original)
+
+    def delete(self, request, pk, piece):
+        p = get_object_or_404(PieceTraitement, pk=piece, traitement_id=pk)
+        t = p.traitement
+        nom = p.nom_original
+        trt.supprimer_piece(p, request.user)
+        journaliser(request, "DELETE", t, changements={"piece": nom})
+        return Response(traitement_json(t, True))
+
+
+def _fichier(contenu, nom, type_mime):
+    r = HttpResponse(contenu, content_type=type_mime)
+    r["Content-Disposition"] = f'attachment; filename="{nom}"'
+    return r
+
+
+class TraitementPdfView(APIView):
+    """?vierge=1 : fiche de paillasse à imprimer ; ?fiches=3,4 : seulement ces paramètres."""
+    permission_classes = [ConsultationDossier]
+
+    def get(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        vierge = request.query_params.get("vierge") == "1"
+        ids = [int(x) for x in (request.query_params.get("fiches") or "").split(",") if x.strip().isdigit()]
+        return _fichier(exports.pdf(t, vierge=vierge, fiche_ids=ids or None), f"{t.numero}{'-vierge' if vierge else ''}.pdf", "application/pdf")
+
+
+class TraitementExcelView(APIView):
+    permission_classes = [ConsultationDossier]
+
+    def get(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        return _fichier(exports.excel(t), f"{t.numero}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class VersionPdfView(APIView):
+    """Fiche vierge d'une version de gabarit, à imprimer pour la paillasse."""
+    permission_classes = [Conception]
+
+    def get(self, request, pk):
+        v = get_object_or_404(VersionGabarit, pk=pk)
+        return _fichier(exports.pdf(version=v, vierge=True), f"{v.gabarit.code}-v{v.numero}-vierge.pdf", "application/pdf")
+
+
+class TranscriptionView(APIView):
+    """Le technicien confirme la transcription de la FET, ou signale une erreur (une demande est alors adressée à la réception)."""
+    permission_classes = [Saisie]
+
+    def post(self, request, pk):
+        t = get_object_or_404(FicheTraitement, pk=pk)
+        t, demande = trt.verifier_transcription(t, request.user, bool(request.data.get("conforme")), request.data.get("remarque", ""))
+        journaliser(request, "OTHER", t, changements={"transcription": "vérifiée" if demande is None else f"erreur signalée ({demande.numero})"})
+        return Response({**traitement_json(get_object_or_404(_qs_traitements(), pk=pk), True), "demande": demande.numero if demande else None})

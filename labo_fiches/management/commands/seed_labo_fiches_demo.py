@@ -49,6 +49,16 @@ HUMIDITE = {
     ],
     "controles": [{"condition": "m2 > m1", "message": "La masse après étuvage ne peut pas dépasser la masse avant étuvage", "bloquant": True}],
 }
+COND = {
+    "sections": [{"titre": "Mesure de la conductivité", "champs": [
+        {"code": "conductimetre", "libelle": "Conductimètre utilisé", "type": "EQUIPEMENT"},
+        {"code": "temperature", "libelle": "Température de mesure", "type": "NOMBRE", "unite": "°C", "obligatoire": True},
+        {"code": "lecture", "libelle": "Conductivité lue", "type": "NOMBRE", "unite": "µS/cm", "obligatoire": True},
+        {"code": "conductivite", "libelle": "Conductivité ramenée à 25 °C", "type": "CALCUL", "formule": "lecture / (1 + 0.02 * (temperature - 25))", "decimales": 0,
+         "parametre": "CONDUCTIVITE", "unite": "µS/cm", "aide": "Coefficient de démonstration à remplacer par celui de la méthode"},
+    ]}],
+    "controles": [],
+}
 CAHIER = {
     "sections": [{"titre": "Cahier de laboratoire", "champs": [
         {"code": "date", "libelle": "Date", "type": "DATE", "obligatoire": True},
@@ -71,6 +81,7 @@ class Command(BaseCommand):
             raise CommandError("Refus : DEBUG=False (production ?).")
         call_command("seed_labo_reception_demo", verbosity=0)
         if GabaritFiche.objects.filter(code="FT-PH-DEMO").exists():
+            self._traitements()
             self.stdout.write("Démonstration déjà en place.")
             return
         redac, resp = User.objects.get(username="redacteur.labo.demo"), User.objects.get(username="responsable.labo.demo")
@@ -102,4 +113,29 @@ class Command(BaseCommand):
             services.enregistrer(f, tech, {"date_mesure": str(a.date_debut), "temperature": "22.5", "aspect": "Limpide",
                                            "lectures": [{"ph": "7.12"}, {"ph": "7.48"}, {"ph": "7.20"}]}, "Deuxième lecture à confirmer.")
             self.stdout.write(f"Fiche {f.numero} en cours pour {a.echantillon.code_echantillon} (lectures dispersées : contrôle déclenché).")
+        self._traitements()
         self.stdout.write("Démonstration créée : /app/fiches (concepteur et fiches remplies) et bouton « Fiche » dans /app/programmation.")
+
+    def _traitements(self):
+        """Fiche de traitement multi-paramètres : ajoute une fiche de conductivité (fictive) et rattache les fiches existantes à leur fiche de traitement."""
+        from labo_fiches import traitement as trt
+        from labo_fiches.models import FicheSaisie
+
+        redac, resp = User.objects.get(username="redacteur.labo.demo"), User.objects.get(username="responsable.labo.demo")
+        tech = User.objects.get(username="technicien.labo.demo")
+        if not GabaritFiche.objects.filter(code="FT-COND-DEMO").exists():
+            g = services.creer_gabarit({"code": "FT-COND-DEMO", "titre": "Conductivité des eaux (démonstration)", "categorie": "PHYSICOCHIMIE",
+                                        "service": Laboratoire.objects.filter(code="LEE").values_list("pk", flat=True).first(), "structure": COND}, redac)
+            v = g.versions.get()
+            services.modifier_version(v, redac, {"jeux_test": [{"libelle": "Cas fictif", "entrees": {"lecture": "500", "temperature": "25"}, "attendus": {"conductivite": "500"}}]})
+            services.soumettre_version(v, redac)
+            services.valider_version(v, resp)
+        for f in FicheSaisie.objects.filter(traitement__isnull=True, echantillon__isnull=False):
+            f.traitement = trt.traitement_pour(f.echantillon, f.technicien or tech, f.analyse.service if f.analyse_id else None)
+            f.save(update_fields=["traitement"])
+            trt.maj_statut(f.traitement)
+            t = f.traitement
+            g = GabaritFiche.objects.get(code="FT-COND-DEMO")
+            if not t.fiches.filter(version__gabarit=g).exists():
+                f2 = trt.ajouter_parametre(t, tech, g)
+                services.enregistrer(f2, tech, {"lecture": "612", "temperature": "23.4"})

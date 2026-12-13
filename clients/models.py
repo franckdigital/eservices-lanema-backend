@@ -12,12 +12,14 @@ class ClientProfile(models.Model):
 
     ROLE_CHOICES = [
         ("ADMIN", "Administrateur"),
-        ("GESTIONNAIRE", "Gestionnaire"),
+        ("GESTIONNAIRE", "Gestionnaire (chef de service)"),
         ("TECHNICIEN", "Technicien"),
         ("CLIENT", "Client"),
         ("FOURNISSEUR", "Fournisseur"),
         ("COMPTABLE", "Comptable"),
         ("RECEPTION", "Service Réception"),
+        ("SOUS_DIRECTEUR", "Sous-directeur du laboratoire"),
+        ("SECRETAIRE", "Secrétariat du laboratoire"),
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="client_profile")

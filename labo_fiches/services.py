@@ -498,7 +498,7 @@ def _peut_modifier(f, user):
 
 
 @transaction.atomic
-def creer_fiche(user, gabarit, analyse=None):
+def creer_fiche(user, gabarit, analyse=None, traitement=None):
     if not gabarit.actif:
         raise _err("Ce gabarit de fiche est désactivé.")
     version = gabarit.version_validee()
@@ -510,8 +510,13 @@ def creer_fiche(user, gabarit, analyse=None):
         if gabarit.methode_id and analyse.methode_id and gabarit.methode_id != analyse.methode_id:
             raise _err("Ce gabarit correspond à une autre méthode que celle de l'analyse.")
     annee = timezone.localdate().year
-    f = FicheSaisie.objects.create(numero=f"FT-{annee}-{CompteurSequence.suivant(f'FICHE-{annee}'):04d}", version=version, analyse=analyse,
-                                   echantillon=analyse.echantillon if analyse else None, technicien=(analyse.technicien if analyse and analyse.technicien_id else user))
+    from . import traitement as trt
+
+    echantillon = analyse.echantillon if analyse else (traitement.echantillon if traitement else None)
+    if traitement is None and echantillon is not None:
+        traitement = trt.traitement_pour(echantillon, user, analyse.service if analyse else gabarit.service)
+    f = FicheSaisie.objects.create(numero=f"FT-{annee}-{CompteurSequence.suivant(f'FICHE-{annee}'):04d}", version=version, analyse=analyse, traitement=traitement,
+                                   echantillon=echantillon, technicien=(analyse.technicien if analyse and analyse.technicien_id else user))
     recalculer(f)
     f.save()
     HistoriqueSaisie.objects.create(fiche=f, type_evenement="CREATION", libelle=f"Fiche créée ({version})", auteur=user)
@@ -662,18 +667,31 @@ def soumettre(f, user, terminer_analyse=False):
         from labo_reception import services as reception
 
         reception.terminer(f.analyse, user)
+    if f.traitement_id:
+        from . import traitement as trt
+
+        trt.maj_statut(f.traitement)
     return f
 
 
 def reouvrir(f, user, motif):
     if f.statut != "SOUMISE":
         raise _err("Seule une fiche soumise peut être rouverte.")
+    from labo_circuit.services import verrou_correction
+
+    verrou = verrou_correction(f)
+    if verrou:
+        raise _err(verrou)
     if not (motif or "").strip():
         raise _err("Indiquez le motif de la correction.", "motif")
     _peut_modifier(f, user)
     f.statut, f.motif_correction = "EN_CORRECTION", motif.strip()[:255]
     f.save(update_fields=["statut", "motif_correction", "updated_at"])
     HistoriqueSaisie.objects.create(fiche=f, type_evenement="REOUVERTURE", libelle="Fiche rouverte pour correction", motif=f.motif_correction, auteur=user)
+    if f.traitement_id:
+        from . import traitement as trt
+
+        trt.maj_statut(f.traitement)
     return f
 
 
@@ -686,6 +704,10 @@ def annuler(f, user, motif):
     f.statut = "ANNULEE"
     f.save(update_fields=["statut", "updated_at"])
     HistoriqueSaisie.objects.create(fiche=f, type_evenement="ANNULATION", libelle="Fiche annulée", motif=motif.strip()[:255], auteur=user)
+    if f.traitement_id:
+        from . import traitement as trt
+
+        trt.maj_statut(f.traitement)
     return f
 
 

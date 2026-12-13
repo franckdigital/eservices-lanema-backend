@@ -175,7 +175,34 @@ def _dates_re(d):
 # Rapport d'essai
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _visas(v):
+    """Bloc des visas des résultats : analysé par, vérifié par (chef de service), validé par (sous-directeur), avec date et signature scannée."""
+    if not v:
+        return []
+    from django.contrib.auth.models import User
+
+    from labo_fiches.exports import image_signature
+
+    cellules = []
+    for titre, cle in (("Analysé par", "technicien"), ("Vérifié par le chef de service", "chef"), ("Validé par le sous-directeur", "sous_directeur")):
+        x = v.get(cle)
+        img = image_signature(User.objects.filter(pk=x["id"]).first(), 34 * mm, 14 * mm) if x else None
+        date = x["date"].strftime("%d/%m/%Y") if x and x.get("date") else ""
+        cellules.append([P(f"<b>{titre}</b>", "p"), P(esc(x["nom"]) if x else "&nbsp;", "p"), P(f"Le {date}" if date else "&nbsp;", "p"), img or P("&nbsp;", "p")])
+    tab = Table([[c[i] for c in cellules] for i in range(4)], colWidths=[W / 3] * 3, rowHeights=[None, None, None, 16 * mm])
+    tab.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, INK), ("BACKGROUND", (0, 0), (-1, 0), GRIS), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    return [Spacer(1, 6 * mm), KeepTogether([P("<b>VISAS DES RÉSULTATS</b>", "n"), Spacer(1, 2 * mm), tab])]
+
+
 def rapport_pdf(rapport):
+    # Service doté d'un modèle de rapport en grille (ex. LEE, formulaire EN 001-PG 019) : pages de résultats paramètres x échantillons
+    from labo_rapports.models import Releve
+
+    releve = Releve.objects.filter(suivi__fiche_id=rapport.fiche_id, suivi__laboratoire_id=rapport.laboratoire_id).first()
+    if releve is not None:
+        from labo_rapports.pdf import rapport_grille_pdf
+
+        return rapport_grille_pdf(rapport, releve)
     data = circuit.rapport_data(rapport)
     nb_pages = 2
     for _ in range(2):  # 2 passes : la 1re compte les pages pour la mention du NB
@@ -187,6 +214,14 @@ def rapport_pdf(rapport):
 
 
 def _construire_rapport(data, nb_pages):
+    labo = data["laboratoire"]
+    ref = esc(data["reference"]) if data["reference"] else f"<font color='#b91c1c'>(projet — non numéroté)</font>/{data['annee'] or ''}/{esc(labo['direction'])}/{esc(labo['sous_direction'])}//{esc(labo['code'])}"
+    flow = page_garde(data, nb_pages) + [PageBreak()]
+    return _construire_resultats(data, nb_pages, flow, ref)
+
+
+def page_garde(data, nb_pages):
+    """Page 1 du rapport d'essai (EN 001-PG019) : informations client et échantillon, informations diverses, Directeur signataire."""
     labo = data["laboratoire"]
     c = data["client"]
     i = data["info"]
@@ -224,8 +259,12 @@ def _construire_rapport(data, nb_pages):
         flow.append(Paragraph(n, S["note"], bulletText="▪"))
     flow += [Spacer(1, 8 * mm), P("<b>Le Directeur de la Direction</b>", "r"), Spacer(1, 16 * mm), P(f"<b><i>{esc(data['directeur_nom']) or 'Nom &amp; Prenoms'}</i></b>", "r"),
              Spacer(1, 6 * mm), P(f"<u>NB</u> : <i>Ce rapport comporte {nb_pages:02d} pages et est édité en un (01) exemplaire original.</i>", "n"),
-             Spacer(1, 2 * mm), P("<b><i>EN 001-PG019 V07 DU 13-01-25 AU 13-12-27</i></b>", "n"), PageBreak()]
+             Spacer(1, 2 * mm), P("<b><i>EN 001-PG019 V07 DU 13-01-25 AU 13-12-27</i></b>", "n")]
+    return flow
 
+
+def _construire_resultats(data, nb_pages, flow, ref):
+    labo = data["laboratoire"]
     # ── Page 2 : resultats
     flow += [P("<b>RÉSULTATS DES ESSAIS</b>", "c"), Spacer(1, 2 * mm), P(f"Réf : {ref} — {esc(labo['nom'])}", "n"), Spacer(1, 3 * mm)]
     if data["acceptation"]:
@@ -247,6 +286,7 @@ def _construire_rapport(data, nb_pages):
         tab = Table(lignes, colWidths=[W * 0.22, W * 0.18, W * 0.13, W * 0.16, W * 0.19, W * 0.12], repeatRows=2)
         tab.setStyle(TableStyle(style))
         flow += [KeepTogether([tab]) if len(lignes) < 18 else tab, Spacer(1, 4 * mm)]
+    flow += _visas(data.get("validation"))
     flow += [Spacer(1, 4 * mm), P("<i>Fin du rapport d'essai.</i>", "n")]
 
     buf = BytesIO()

@@ -33,6 +33,11 @@ def _reception(user):
     return _role(user) in ROLES_RECEPTION and user_has_permission(user, "echantillons.manage")
 
 
+def _edition(user):
+    """Édition de la page de garde et remise du rapport : réception, ou secrétariat du laboratoire (droit rapports.editer)."""
+    return _reception(user) or (_role(user) not in (None, "CLIENT", "FOURNISSEUR") and user_has_permission(user, "rapports.editer"))
+
+
 def _labo(user):
     return _role(user) in ROLES_LABO and user_has_permission(user, "essais.manage")
 
@@ -167,17 +172,13 @@ class FicheTravauxViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], url_path="transmettre_resultats")
     def transmettre_resultats(self, request, pk=None):
         _exiger(_labo(request.user), "Non autorisé")
-        fiche = FicheExecutionTravaux.objects.get(pk=pk)
-        try:
-            circuit.transmettre_resultats(fiche, request.data.get("laboratoire"), request.user)
-        except ValueError as exc:
-            return _err(exc)
-        fiche.refresh_from_db()
-        return Response(circuit.fiche_data(fiche))
+        # Depuis le lot A8, les résultats passent par la validation : chef de service puis sous-directeur, qui transmet à la réception.
+        return Response({"detail": "Les résultats sont transmis à la réception après vérification par le chef de service et validation par le sous-directeur "
+                                   "(menu « Registre et validation »)."}, status=400)
 
     @action(detail=True, methods=["post"], url_path="recevoir_resultats")
     def recevoir_resultats(self, request, pk=None):
-        _exiger(_reception(request.user), "Non autorisé")
+        _exiger(_edition(request.user), "Non autorisé")
         fiche = FicheExecutionTravaux.objects.get(pk=pk)
         try:
             circuit.recevoir_resultats(fiche, request.user)
@@ -229,7 +230,7 @@ class RapportEssaiViewSet(viewsets.ViewSet):
             return Response({"detail": "Rapport introuvable"}, status=404)
 
     def partial_update(self, request, pk=None):
-        _exiger(_reception(request.user), "Non autorisé")
+        _exiger(_edition(request.user), "Non autorisé")
         rapport = RapportEssaiLabo.objects.get(pk=pk)
         if rapport.statut != "BROUILLON":
             return Response({"detail": "Le rapport est édité : il n'est plus modifiable."}, status=400)
@@ -243,7 +244,7 @@ class RapportEssaiViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"], url_path="editer")
     def editer(self, request, pk=None):
-        _exiger(_reception(request.user), "Seul le service réception édite les rapports d'essai.")
+        _exiger(_edition(request.user), "Seuls la réception et le secrétariat éditent les rapports d'essai.")
         rapport = RapportEssaiLabo.objects.get(pk=pk)
         try:
             circuit.editer_rapport(rapport, request.user)
@@ -255,7 +256,7 @@ class RapportEssaiViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], url_path="signer")
     def signer(self, request, pk=None):
         """Enregistre la signature du Directeur sur le rapport edite."""
-        _exiger(_reception(request.user), "Non autorisé")
+        _exiger(_edition(request.user), "Non autorisé")
         rapport = RapportEssaiLabo.objects.get(pk=pk)
         if rapport.statut != "EDITE":
             return Response({"detail": "Le rapport doit être édité avant d'être signé."}, status=400)
@@ -266,7 +267,7 @@ class RapportEssaiViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"], url_path="remettre")
     def remettre(self, request, pk=None):
-        _exiger(_reception(request.user), "Non autorisé")
+        _exiger(_edition(request.user), "Non autorisé")
         rapport = RapportEssaiLabo.objects.get(pk=pk)
         try:
             circuit.remettre_rapport(rapport)

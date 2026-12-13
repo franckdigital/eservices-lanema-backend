@@ -181,6 +181,10 @@ def creer_fiche(demande, data, user):
         numero=numero_fiche(annee, direction), annee=annee, direction=direction, demande=demande, cree_par=user,
         date_arrivee_lanema=demande.date_depot_echantillons or timezone.now().date(),
     )
+    # Dossier client : ouvert à la première fiche d'exécution du client (lot A9)
+    from labo_dossiers.services import ouvrir
+
+    ouvrir(demande.client, fiche)
     return enregistrer_fiche(fiche, data, user)
 
 
@@ -225,8 +229,13 @@ def transmettre_au_laboratoire(fiche, user):
             demande.demande_devis.save(update_fields=["statut"])
         except Exception:  # pragma: no cover
             pass
+    # Analyses créées automatiquement à partir des paramètres demandés sur la FET, prêtes à être programmées par le chef de service
+    from labo_reception.services import creer_analyses_depuis_fet
+
+    bilan = creer_analyses_depuis_fet(fiche, user)
     _notifier("TECHNICIEN", f"Fiche d'exécution {fiche.numero}", "Une nouvelle fiche d'exécution des travaux d'essais vous a été transmise par le service réception.")
-    _notifier("GESTIONNAIRE", f"Fiche d'exécution {fiche.numero}", "Une nouvelle fiche d'exécution des travaux d'essais a été transmise au laboratoire.")
+    _notifier("GESTIONNAIRE", f"Fiche d'exécution {fiche.numero}", f"Une nouvelle fiche d'exécution des travaux d'essais a été transmise au laboratoire : {bilan['creees']} analyse(s) à programmer"
+              + (f" ; à compléter à la main : {', '.join(bilan['non_reconnus'])}" if bilan["non_reconnus"] else "") + ".")
     return fiche
 
 
@@ -256,6 +265,10 @@ def receptionner_labo(fiche, laboratoire_id, acceptation, reserves, user):
     if not fiche.suivis_labo.exclude(statut__in=["RECU", "RESULTATS_TRANSMIS"]).exists():
         fiche.statut = "RECUE_LABO"
         fiche.save(update_fields=["statut", "updated_at"])
+    # Registre du laboratoire et dossier de validation des résultats (lot A8)
+    from labo_circuit.services import enregistrer_entree
+
+    enregistrer_entree(suivi, user)
     return fiche
 
 
@@ -421,4 +434,19 @@ def rapport_data(rapport):
         "edite_par_nom": _nom(rapport.edite_par),
         "modifiable": rapport.statut == "BROUILLON",
         "nb_non_conformes": sum(1 for e in echs for r in e.resultats.filter(laboratoire=labo) if r.conforme is False),
+        "validation": _validation(suivi),
     }
+
+
+def _validation(suivi):
+    """Visas du circuit de validation (lot A8) : technicien, chef de service, sous-directeur."""
+    if suivi is None:
+        return None
+    from labo_circuit.models import ValidationResultats
+
+    v = ValidationResultats.objects.filter(suivi=suivi).select_related("soumis_par", "verifie_par", "valide_par").first()
+    if v is None:
+        return None
+    visa = lambda u, d: {"id": u.pk, "nom": _nom(u), "date": d} if u and d else None  # noqa: E731
+    return {"statut": v.statut, "statut_display": v.get_statut_display(), "technicien": visa(v.soumis_par, v.soumis_le),
+            "chef": visa(v.verifie_par, v.verifie_le), "sous_directeur": visa(v.valide_par, v.valide_le)}

@@ -327,3 +327,102 @@ class SaisieTests(Base):
         r = self.c.get(API + f"fiches/{fid}/")
         self.assertTrue({"CREATION", "SAISIE", "PIECE", "SOUMISSION"} <= {h["type"] for h in r.data["historique"]})
         self.assertEqual(self.c.get(API + "fiches/?mes=1").data[0]["numero"], r.data["numero"])
+
+
+STRUCTURE_COND = {"sections": [{"titre": "Mesure", "champs": [
+    {"code": "lecture", "libelle": "Lecture", "type": "NOMBRE", "obligatoire": True, "unite": "µS/cm"},
+    {"code": "facteur", "libelle": "Facteur de correction", "type": "NOMBRE", "obligatoire": True},
+    {"code": "conductivite", "libelle": "Conductivité corrigée", "type": "CALCUL", "formule": "lecture * facteur", "decimales": 0, "parametre": "CONDUCTIVITE", "unite": "µS/cm"}]}], "controles": []}
+JEUX_COND = [{"libelle": "Cas fictif", "entrees": {"lecture": "500", "facteur": "1.02"}, "attendus": {"conductivite": "510"}}]
+
+
+class FicheTraitementTests(Base):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.m_cond = MethodeAnalyse.objects.create(code="M-COND", intitule="Conductivité", domaine=DomaineAnalyse.objects.get(code="PHYS"))
+        vm = VersionMethode.objects.create(methode=cls.m_cond, numero=1, statut="VALIDEE", date_effet=date(2026, 1, 1), redigee_par=cls.redacteur)
+        ParametreMethode.objects.create(version=vm, parametre=ParametreAnalytique.objects.get(code="CONDUCTIVITE"))
+
+    def gabarit_cond(self):
+        g = services.creer_gabarit({"code": "FT-COND", "titre": "Conductivité", "categorie": "PHYSICOCHIMIE", "methode": self.m_cond.pk, "service": self.eau.pk, "structure": STRUCTURE_COND}, self.redacteur)
+        v = g.versions.get()
+        services.modifier_version(v, self.redacteur, {"jeux_test": JEUX_COND})
+        services.soumettre_version(v, self.redacteur)
+        services.valider_version(v, self.valideur)
+        return g
+
+    def test_plusieurs_parametres_dans_une_fiche_de_traitement(self):
+        from . import traitement as trt
+
+        g_ph, g_cond = self.gabarit(), self.gabarit_cond()
+        a = self.analyse_en_cours()
+        f1 = services.creer_fiche(self.tech, g_ph, a)
+        t = f1.traitement
+        self.assertRegex(t.numero, r"^TRT-\d{4}-\d{4}$")
+        self.assertEqual((t.echantillon, t.service), (a.echantillon, self.eau))
+        self.assertEqual([x["deja"] for x in trt.catalogue(t) if x["gabarit"] == g_ph.pk], [True])
+        # ajout d'un paramètre : l'analyse de conductivité est créée, programmée et démarrée automatiquement
+        f2 = trt.ajouter_parametre(t, self.tech, g_cond)
+        self.assertEqual((f2.traitement, f2.analyse.statut, f2.analyse.methode, f2.analyse.technicien), (t, "EN_COURS", self.m_cond, self.tech))
+        self.assertTrue(f2.analyse.essai_id)
+        with self.assertRaisesMessage(ValidationError, "figure déjà"):
+            trt.ajouter_parametre(t, self.tech, g_cond)
+        services.enregistrer(f1, self.tech, self.mesures("7.0", "7.2"))
+        services.enregistrer(f2, self.tech, {"lecture": "500", "facteur": "1,02"})
+        self.assertEqual(f2.calculs["conductivite"]["valeur"], "510")
+        services.soumettre(f1, self.tech)
+        t.refresh_from_db()
+        self.assertEqual(t.statut, "EN_COURS")
+        services.soumettre(f2, self.tech)
+        t.refresh_from_db()
+        self.assertEqual(t.statut, "SOUMISE")
+        self.assertEqual(ResultatEssai.objects.filter(echantillon=a.echantillon).count(), 2)
+        services.reouvrir(f2, self.tech, "Facteur erroné")
+        t.refresh_from_db()
+        self.assertEqual(t.statut, "EN_COURS")
+
+    def test_telechargements_pdf_et_excel(self):
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        from . import exports
+
+        f = services.creer_fiche(self.tech, self.gabarit(), self.analyse_en_cours())
+        services.enregistrer(f, self.tech, self.mesures("7.0", "7.2"))
+        t = f.traitement
+        self.assertTrue(exports.pdf(t).startswith(b"%PDF"))
+        self.assertTrue(exports.pdf(t, vierge=True).startswith(b"%PDF"))
+        self.assertTrue(exports.pdf(version=f.version, vierge=True).startswith(b"%PDF"))
+        wb = load_workbook(BytesIO(exports.excel(t)))
+        self.assertEqual(wb.sheetnames, ["Synthèse", "1 FT-PH"])
+        synthese = [[c.value for c in r] for r in wb["Synthèse"].iter_rows()]
+        self.assertIn([self.ph.libelle, "7.1", None, "6.5 à 8.5 - Limite fictive d'essai", "Conforme", f.numero, "En cours de saisie"], synthese)
+        bloc = [[c.value for c in r] for r in wb["1 FT-PH"].iter_rows()]
+        self.assertIn([2, 7.2, None, None, None, None], bloc)  # lectures brutes en nombres
+        self.assertTrue(any(r[0] == "pH moyen" and r[1] == 7.1 and r[3] == "= MOYENNE(mesures.valeur)" for r in bloc))
+
+    def test_api_traitement(self):
+        g_ph, g_cond = self.gabarit(), self.gabarit_cond()
+        a = self.analyse_en_cours()
+        r = self.as_(self.tech).post(API + "traitements/", {"echantillon": a.echantillon.pk}, format="json")
+        self.assertEqual((r.status_code, r.data["nb_parametres"]), (201, 0))
+        tid = r.data["id"]
+        self.assertEqual(self.c.post(API + "traitements/", {"echantillon": a.echantillon.pk}, format="json").data["id"], tid)  # une seule fiche ouverte par échantillon
+        self.assertEqual({x["gabarit"] for x in self.c.get(API + f"traitements/{tid}/parametres/").data}, {g_ph.pk, g_cond.pk})
+        for g in (g_ph, g_cond):
+            r = self.c.post(API + f"traitements/{tid}/parametres/", {"gabarit": g.pk}, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual([x["gabarit_code"] for x in r.data["fiches"]], ["FT-PH", "FT-COND"])
+        scan = SimpleUploadedFile("paillasse.pdf", b"%PDF-1.4 scan", content_type="application/pdf")
+        r = self.c.post(API + f"traitements/{tid}/pieces/", {"fichier": scan, "type_piece": "PAILLASSE"}, format="multipart")
+        self.assertEqual((r.status_code, r.data["pieces"][0]["type"], r.data["nb_scans"]), (201, "PAILLASSE", 1))
+        self.assertEqual(self.c.post(API + f"traitements/{tid}/pieces/", {"fichier": SimpleUploadedFile("x.exe", b"MZ")}, format="multipart").status_code, 400)
+        r = self.c.get(API + f"traitements/{tid}/pdf/?vierge=1")
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "application/pdf"))
+        self.assertIn("-vierge.pdf", r["Content-Disposition"])
+        r = self.c.get(API + f"traitements/{tid}/excel/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.c.get(API + "traitements/?q=" + a.echantillon.code_echantillon).data[0]["nb_parametres"], 2)
+        self.assertEqual(self.as_(self.rec).get(API + f"traitements/{tid}/").status_code, 403)  # réservé au laboratoire (essais.view)

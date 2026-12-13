@@ -335,3 +335,81 @@ def alerter_retards(jour=None):
         notifier_utilisateurs_par_role("GESTIONNAIRE", titre="Analyses en retard", message=msg, type_notification="ALERTE", priorite="HAUTE", lien="/app/programmation")
     AnalyseDemandee.objects.filter(pk__in=[a.pk for a in retard + proches]).update(derniere_alerte=jour)
     return {"en_retard": len(retard), "a_echeance_proche": len(proches)}
+
+
+# ---------------------------------------------------------------- Analyses créées à partir de la fiche d'exécution des travaux
+def _norm(texte):
+    import re
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"\([^)]*\)", " ", t)
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+def _termes(texte):
+    import re
+
+    return [x.strip() for x in re.split(r"[,;/\n+]|\bet\b", texte or "") if x and x.strip()]
+
+
+def reconnaitre_parametres(texte):
+    """Rapproche les paramètres écrits sur la FET (texte libre) du catalogue : code ou libellé d'un paramètre, code ou intitulé d'une méthode.
+    Rapprochement exact (sans accents ni ponctuation, pluriel toléré) : un terme ambigu ou inconnu est signalé, jamais deviné."""
+    index_p, index_m = {}, {}
+    for p in ParametreAnalytique.objects.filter(actif=True):
+        for cle in (_norm(p.code), _norm(p.libelle)):
+            index_p.setdefault(cle, p)
+    for m in MethodeAnalyse.objects.filter(actif=True):
+        for cle in (_norm(m.code), _norm(m.intitule)):
+            index_m.setdefault(cle, m)
+    trouves, inconnus = [], []
+    for terme in _termes(texte):
+        n = _norm(terme)
+        cand = [n, n[:-1] if n.endswith("s") else n]
+        p = next((index_p[c] for c in cand if c in index_p), None)
+        m = None if p else next((index_m[c] for c in cand if c in index_m), None)
+        if p or m:
+            trouves.append((m, p, terme))
+        else:
+            inconnus.append(terme)
+    return trouves, inconnus
+
+
+def _methode_validee(parametre, services):
+    """Méthode validée couvrant le paramètre, pour un des services concernés ; None si aucune ou plusieurs (le chef de service choisira)."""
+    cands = []
+    for m in MethodeAnalyse.objects.filter(actif=True).prefetch_related("laboratoires"):
+        v = ref.version_en_vigueur(m)
+        if v and v.parametres.filter(parametre=parametre).exists():
+            labs = set(m.laboratoires.values_list("pk", flat=True))
+            if not labs or not services or labs & {s.pk for s in services}:
+                cands.append(m)
+    return cands[0] if len(cands) == 1 else None
+
+
+@transaction.atomic
+def creer_analyses_depuis_fet(fiche, user):
+    """À la transmission de la FET : une analyse par échantillon et par paramètre demandé, rattachée au service concerné et prête à programmer.
+    Les paramètres viennent de la FET ; à défaut, des prestations du devis. Les termes non reconnus sont signalés au chef de service."""
+    creees, non_reconnus = 0, []
+    for e in fiche.echantillons.prefetch_related("laboratoires"):
+        services = list(e.laboratoires.all())
+        texte = e.parametres
+        if not (texte or "").strip():
+            devis = getattr(getattr(e, "demande", None), "demande_devis", None)
+            texte = ", ".join(x.nom for x in devis.echantillons_prevus.all()) if devis else ""
+        trouves, inconnus = reconnaitre_parametres(texte)
+        non_reconnus += [f"{e.code_echantillon} : {t}" for t in inconnus]
+        for m, p, _terme in trouves:
+            if m is None:
+                m = _methode_validee(p, services)
+            labs_m = set(m.laboratoires.values_list("pk", flat=True)) if m else set()
+            service = next((s for s in services if s.pk in labs_m), None) or (services[0] if len(services) == 1 else None)
+            existe = e.analyses.exclude(statut="ANNULEE").filter(Q(methode=m, parametre=p) | (Q(parametre=p) if p else Q(methode=m, parametre__isnull=True))).exists()
+            if existe:
+                continue
+            libelle = (f"{p.libelle} ({m.code})" if p and m else (p.libelle if p else f"{m.code} · {m.intitule}"))
+            AnalyseDemandee.objects.create(echantillon=e, methode=m, parametre=p, libelle=libelle[:255], service=service, cree_par=user)
+            creees += 1
+    return {"creees": creees, "non_reconnus": non_reconnus}

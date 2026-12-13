@@ -91,6 +91,9 @@ INSTALLED_APPS = [
     'labo_reception',
     'labo_fiches',
     'labo_qualite',
+    'labo_circuit',
+    'labo_dossiers',
+    'labo_rapports',
 
     # KPI decisionnels DG (services rattaches a la Direction Generale)
     'dg_communication',
