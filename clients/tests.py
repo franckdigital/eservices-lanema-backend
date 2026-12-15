@@ -63,3 +63,30 @@ class AccesFacturationLaboTests(TestCase):
         ClientProfile.objects.create(user=g, role="GESTIONNAIRE")
         self.assertTrue(user_has_permission(g, "facturation.valider_responsable"))
         self.assertTrue(LaboRolePermission.objects.filter(role="COMPTABLE", permission_code="admin.proformas", is_granted=True).exists())
+
+
+class CompteLaboSeulTests(TestCase):
+    """Un compte créé pour le laboratoire (ex. caisse) n'a que le profil e-diligence vide créé automatiquement :
+    il est servi comme compte labo, donc limité aux écrans de son rôle (pas de pages e-diligence)."""
+
+    def moi(self, u):
+        c = APIClient()
+        c.force_authenticate(u)
+        return c.get("/api/auth/me/").data
+
+    def test_compte_caisse_cree_pour_le_labo(self):
+        u = User.objects.create_user("caisse", "caisse@test.ci", "x")  # profil e-diligence AGENT créé par le signal
+        ClientProfile.objects.create(user=u, role="COMPTABLE")
+        d = self.moi(u)
+        self.assertEqual((d["account_type"], d["role"]), ("labo", "COMPTABLE"))
+
+    def test_agent_e_diligence_avec_acces_labo_garde_son_portail(self):
+        daaf = Direction.objects.create(nom="Direction Administrative et Financière - DAAF")
+        u = compte("agent_daaf", "AGENT", daaf)
+        ClientProfile.objects.create(user=u, role="COMPTABLE")
+        d = self.moi(u)
+        self.assertEqual((d["account_type"], d["other_access"]["role"]), ("ediligence", "COMPTABLE"))
+        chef = User.objects.create_user("chef", "chef@test.ci", "x")
+        UserProfile.objects.filter(user=chef).update(role="CHEF_SERVICE")
+        ClientProfile.objects.create(user=chef, role="GESTIONNAIRE")
+        self.assertEqual(self.moi(User.objects.get(pk=chef.pk))["account_type"], "ediligence")

@@ -528,7 +528,7 @@ class UserProfileView(APIView):
     def get(self, request):
         user = request.user
         profile = getattr(user, 'profile', None)
-        if profile is None:
+        if profile is None or self._compte_labo_seul(user, profile):
             return self._get_client_profile_response(user)
         try:
             # Récupérer le bureau de l'agent
@@ -668,6 +668,17 @@ class UserProfileView(APIView):
             'RECEPTION': 'Service Réception',
         }
         return role_mapping.get(role, role)
+
+    @staticmethod
+    def _compte_labo_seul(user, profile):
+        """Compte créé pour le laboratoire (caisse, réception, technicien, client...) : il a un profil labo, et son
+        profil e-diligence n'est que celui créé automatiquement à la création de l'utilisateur (signal post_save :
+        rôle AGENT, sans direction ni service). Il est alors servi comme compte labo, limité aux écrans de son rôle,
+        sans accès aux pages e-diligence."""
+        if getattr(user, 'client_profile', None) is None or user.is_superuser:
+            return False
+        return (profile.role == 'AGENT' and not profile.direction_id and not profile.service_id and not profile.sous_direction_id
+                and not profile.direction_generale_id and not profile.cabinet_id)
 
     def _get_client_profile_response(self, user):
         """Repli pour les comptes du module labo (clients.ClientProfile) qui n'ont
