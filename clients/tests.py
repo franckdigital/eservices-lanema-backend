@@ -118,3 +118,20 @@ class DroitsFacturationTests(TestCase):
         agent = User.objects.create_user("agent_edil", password="x")
         c.force_authenticate(User.objects.get(pk=agent.pk))
         self.assertEqual(c.get("/api/labo/clients/admin/role-permissions/").status_code, 403)
+
+    def test_role_e_diligence_facturation_sert_le_compte_labo_facturation(self):
+        """Rôle personnalisé « Facturation » choisi dans /admin/users : compte labo COMPTABLE, pas agent e-diligence."""
+        u = User.objects.create_user("ange_facturation", password="x")
+        ClientProfile.objects.create(user=u, role="ADMIN")  # ancien rôle labo, remplacé
+        UserProfile.objects.filter(user=u).update(role="FACTURATION", direction=Direction.objects.create(nom="DAAF"))
+        c = APIClient()
+        c.force_authenticate(User.objects.get(pk=u.pk))
+        d = c.get("/api/auth/me/").data
+        self.assertEqual(d["account_type"], "labo")
+        self.assertEqual(d["role"], "COMPTABLE")
+        self.assertEqual(ClientProfile.objects.get(user=u).role, "COMPTABLE")
+
+        sans_profil_labo = User.objects.create_user("facturation_neuf", password="x")
+        UserProfile.objects.filter(user=sans_profil_labo).update(role="FACTURATION")
+        c.force_authenticate(User.objects.get(pk=sans_profil_labo.pk))
+        self.assertEqual(c.get("/api/auth/me/").data["role"], "COMPTABLE")

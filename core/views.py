@@ -669,13 +669,30 @@ class UserProfileView(APIView):
         }
         return role_mapping.get(role, role)
 
-    @staticmethod
-    def _compte_labo_seul(user, profile):
+    # Rôles e-diligence (rôles personnalisés de Droits & Permissions, choisis dans /admin/users) qui désignent un rôle
+    # du laboratoire : le compte est alors servi comme compte labo de ce rôle, limité à ses écrans.
+    ROLES_EDILIGENCE_LABO = {'FACTURATION': 'COMPTABLE', 'COMPTABLE': 'COMPTABLE'}
+
+    @classmethod
+    def _compte_labo_seul(cls, user, profile):
         """Compte créé pour le laboratoire (caisse, réception, technicien, client...) : il a un profil labo, et son
         profil e-diligence n'est que celui créé automatiquement à la création de l'utilisateur (signal post_save :
         rôle AGENT, sans direction ni service). Il est alors servi comme compte labo, limité aux écrans de son rôle,
-        sans accès aux pages e-diligence."""
-        if getattr(user, 'client_profile', None) is None or user.is_superuser:
+        sans accès aux pages e-diligence.
+        Idem pour un compte dont le rôle e-diligence est « Facturation » : son profil labo prend le rôle COMPTABLE
+        (rôle Facturation du laboratoire, droits réglés dans Droits & Permissions > Facturation (laboratoire))."""
+        if user.is_superuser:
+            return False
+        role_labo = cls.ROLES_EDILIGENCE_LABO.get((profile.role or '').upper())
+        if role_labo:
+            from clients.models import ClientProfile
+            client_profile, cree = ClientProfile.objects.get_or_create(user=user, defaults={'role': role_labo})
+            if not cree and client_profile.role != role_labo:
+                client_profile.role = role_labo
+                client_profile.save(update_fields=['role'])
+            user.client_profile = client_profile
+            return True
+        if getattr(user, 'client_profile', None) is None:
             return False
         return (profile.role == 'AGENT' and not profile.direction_id and not profile.service_id and not profile.sous_direction_id
                 and not profile.direction_generale_id and not profile.cabinet_id)
