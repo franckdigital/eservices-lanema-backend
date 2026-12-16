@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 
 from decimal import Decimal, InvalidOperation
@@ -1177,7 +1178,11 @@ class FactureViewSet(viewsets.ModelViewSet):
             role = None
 
         if role == "CLIENT":
-            return qs.filter(client=user)
+            qs = qs.filter(client=user)
+        # Filtre par statut (onglets de l'ecran Facturation) : ?statut=EN_ATTENTE ou ?statut=EN_ATTENTE,RETARD
+        statuts = [s for s in (self.request.query_params.get("statut") or "").split(",") if s.strip()]
+        if statuts:
+            qs = qs.filter(statut__in=[s.strip() for s in statuts])
         return qs
 
     def perform_create(self, serializer):
@@ -1437,9 +1442,11 @@ class FactureViewSet(viewsets.ModelViewSet):
 
         Contrairement a `payer` (declaration client, a valider ensuite) et
         `valider_paiement` (validation d'une preuve deja deposee), cette
-        action finalise le paiement en une seule etape : aucun justificatif
-        a televerser, un recu PDF est genere automatiquement et sert de
-        preuve de paiement (visible cote client comme les autres justificatifs).
+        action finalise le paiement en une seule etape. Le service facturation
+        saisit la reference du reglement (n° de cheque, de bon de commande, de
+        recu) et/ou joint la preuve (`justificatif`, PDF ou image) : l'une des
+        deux est obligatoire. Sans preuve jointe, un recu PDF est genere et sert
+        de justificatif (visible cote client comme les autres justificatifs).
         """
 
         facture = self.get_object()
@@ -1468,6 +1475,20 @@ class FactureViewSet(viewsets.ModelViewSet):
             return Response({"detail": "mode_paiement invalide"}, status=status.HTTP_400_BAD_REQUEST)
 
         reference = (request.data.get("reference_paiement") or "").strip()
+        # Preuve du reglement (photo du cheque, bon de commande signe, recu...) : facultative si une reference est saisie,
+        # mais l'une des deux est exigee avant de valider le reglement pour le client.
+        preuve = request.FILES.get("justificatif")
+        if not reference and preuve is None:
+            return Response(
+                {"detail": "Saisissez la référence du règlement (n° de chèque, de bon de commande ou de reçu) ou joignez la preuve."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if preuve is not None:
+            extension = os.path.splitext(preuve.name)[1].lower()
+            if extension not in (".pdf", ".jpg", ".jpeg", ".png", ".webp"):
+                return Response({"detail": "La preuve doit être un PDF ou une image (JPG, PNG, WEBP)."}, status=status.HTTP_400_BAD_REQUEST)
+            if preuve.size > 10 * 1024 * 1024:
+                return Response({"detail": "La preuve ne doit pas dépasser 10 Mo."}, status=status.HTTP_400_BAD_REQUEST)
         if mode_paiement == "BON_COMMANDE" and not reference:
             return Response({"detail": "Indiquez le numéro du bon de commande du client."}, status=status.HTTP_400_BAD_REQUEST)
         if mode_paiement == "BON_COMMANDE" and facture.statut == "ENGAGEE":
@@ -1475,14 +1496,17 @@ class FactureViewSet(viewsets.ModelViewSet):
 
         from django.core.files.base import ContentFile
 
-        recu_pdf = _generer_recu_caisse_pdf(facture, mode_paiement, reference, user)
-
         facture.mode_paiement = mode_paiement
         if reference:
             facture.reference_paiement = reference
-        facture.justificatif_paiement.save(
-            f"recu_{facture.numero}.pdf", ContentFile(recu_pdf), save=False
-        )
+        if preuve is not None:
+            # Preuve fournie par le service facturation : c'est elle que le client et le laboratoire consultent.
+            facture.justificatif_paiement.save(f"preuve_{facture.numero}{extension}", preuve, save=False)
+        else:
+            recu_pdf = _generer_recu_caisse_pdf(facture, mode_paiement, reference, user)
+            facture.justificatif_paiement.save(
+                f"recu_{facture.numero}.pdf", ContentFile(recu_pdf), save=False
+            )
         facture.visible_client = True
         if mode_paiement == "BON_COMMANDE":
             facture.statut = "ENGAGEE"  # engagement ferme du client : travaux autorises, facture a regler plus tard
