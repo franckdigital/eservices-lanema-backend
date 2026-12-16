@@ -292,13 +292,19 @@ class UserPermissionsView(APIView):
 
 
 class IsLaboAdmin(permissions.BasePermission):
-    """Autorise uniquement les comptes labo de role ADMIN (Administration)."""
+    """Autorise les comptes labo de role ADMIN (Administration), ainsi que l'administrateur e-diligence
+    (superutilisateur ou profil e-diligence ADMIN), qui gere la matrice des droits du laboratoire depuis
+    Parametres > Droits & Permissions."""
 
     def has_permission(self, request, view):
-        if not request.user or not request.user.is_authenticated:
+        user = request.user
+        if not user or not user.is_authenticated:
             return False
-        role = getattr(getattr(request.user, "client_profile", None), "role", None)
-        return role == "ADMIN"
+        if user.is_superuser:
+            return True
+        if getattr(getattr(user, "client_profile", None), "role", None) == "ADMIN":
+            return True
+        return getattr(getattr(user, "profile", None), "role", None) == "ADMIN"
 
 
 class RolePermissionCatalogView(APIView):

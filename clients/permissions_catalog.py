@@ -83,12 +83,11 @@ DEFAULT_ROLE_PERMISSIONS = {
         "notifications.view",
     ],
     "COMPTABLE": [
-        "dashboard.view",
-        "clients.view",
+        # Role « Facturation » : uniquement les ecrans de facturation (factures, caisse, devis, bons de
+        # commande) et les notifications ; arrivee sur /app/facturation (cf. migration 0014).
         "facturation.view", "facturation.manage",
         "facturation.valider_paiement", "facturation.encaisser",
         "admin.proformas", "admin.bons_commande",
-        "reporting.view",
         "notifications.view",
     ],
     "RECEPTION": [

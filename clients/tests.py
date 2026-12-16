@@ -90,3 +90,31 @@ class CompteLaboSeulTests(TestCase):
         UserProfile.objects.filter(user=chef).update(role="CHEF_SERVICE")
         ClientProfile.objects.create(user=chef, role="GESTIONNAIRE")
         self.assertEqual(self.moi(User.objects.get(pk=chef.pk))["account_type"], "ediligence")
+
+
+class DroitsFacturationTests(TestCase):
+    """Rôle Facturation (COMPTABLE) limité à la facturation, et matrice des droits du laboratoire éditable par
+    l'administrateur e-diligence (Paramètres > Droits & Permissions > Facturation)."""
+
+    def test_role_facturation_limite_aux_ecrans_de_facturation(self):
+        u = User.objects.create_user("caisse_labo", password="x")
+        ClientProfile.objects.create(user=u, role="COMPTABLE")
+        for code in ("facturation.view", "facturation.encaisser", "admin.proformas", "admin.bons_commande", "notifications.view"):
+            self.assertTrue(user_has_permission(u, code), code)
+        for code in ("dashboard.view", "clients.view", "reporting.view", "echantillons.view", "essais.view"):
+            self.assertFalse(user_has_permission(u, code), code)
+
+    def test_admin_e_diligence_gere_la_matrice_du_laboratoire(self):
+        admin = User.objects.create_user("admin_edil", password="x")
+        UserProfile.objects.filter(user=admin).update(role="ADMIN")
+        admin = User.objects.get(pk=admin.pk)
+        c = APIClient()
+        c.force_authenticate(admin)
+        self.assertEqual(c.get("/api/labo/clients/admin/role-permissions/").status_code, 200)
+        r = c.post("/api/labo/clients/admin/toggle-role-permission/", {"role": "COMPTABLE", "permission_code": "reporting.view"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data["is_granted"])
+
+        agent = User.objects.create_user("agent_edil", password="x")
+        c.force_authenticate(User.objects.get(pk=agent.pk))
+        self.assertEqual(c.get("/api/labo/clients/admin/role-permissions/").status_code, 403)
