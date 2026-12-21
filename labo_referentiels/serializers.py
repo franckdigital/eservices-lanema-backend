@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from qualite.models import TypeEchantillon
+
 from . import services
 from .models import (DomaineAnalyse, EtapeProtocole, FamilleAnalyse, ImportFichier, LimiteApplicable, Matrice, MethodeAnalyse, ModeleFiche, Norme, ParametreAnalytique, ParametreMethode,
                      UniteMesure, VersionMethode, VersionModeleFiche)
@@ -28,6 +30,14 @@ class UniteSerializer(serializers.ModelSerializer):
     class Meta:
         model = UniteMesure
         fields = "__all__"
+
+
+class TypeEchantillonSerializer(serializers.ModelSerializer):
+    nb_matrices = serializers.IntegerField(source="matrices.count", read_only=True)
+
+    class Meta:
+        model = TypeEchantillon
+        fields = ("id", "nom", "description", "actif", "nb_matrices")
 
 
 class MatriceSerializer(serializers.ModelSerializer):

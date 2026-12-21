@@ -12,12 +12,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from clients.permissions_catalog import user_has_permission
+from qualite.models import TypeEchantillon
 from workflow.audit import AuditMixin, journaliser
 
 from . import services
 from .models import (DomaineAnalyse, EtapeProtocole, FamilleAnalyse, ImportFichier, LimiteApplicable, Matrice, MethodeAnalyse, ModeleFiche, Norme, ParametreAnalytique, ParametreMethode,
                      UniteMesure, VersionMethode, VersionModeleFiche)
-from .serializers import (DomaineSerializer, EtapeSerializer, FamilleSerializer, ImportSerializer, LimiteSerializer, MatriceSerializer, MethodeSerializer, ModeleSerializer, NormeSerializer,
+from .serializers import (TypeEchantillonSerializer, DomaineSerializer, EtapeSerializer, FamilleSerializer, ImportSerializer, LimiteSerializer, MatriceSerializer, MethodeSerializer, ModeleSerializer, NormeSerializer,
                           ParametreMethodeSerializer, ParametreSerializer, UniteSerializer, VersionModeleSerializer, VersionSerializer)
 
 
@@ -75,6 +76,13 @@ class UniteViewSet(Base):
     queryset = UniteMesure.objects.all()
     serializer_class = UniteSerializer
     recherche = ("symbole", "libelle")
+
+
+class TypeEchantillonViewSet(Base):
+    """Natures d'échantillon (eau, aliment, sol...) auxquelles se rattachent les matrices."""
+    queryset = TypeEchantillon.objects.all()
+    serializer_class = TypeEchantillonSerializer
+    recherche = ("nom",)
 
 
 class MatriceViewSet(Base):

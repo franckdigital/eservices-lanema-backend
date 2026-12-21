@@ -140,6 +140,18 @@ class SocleEtDroitsTests(Base):
         self.assertEqual(c.delete(f"{API}domaines/{self.chimie.pk}/").status_code, 400)  # utilisé par des paramètres : à désactiver
         self.assertEqual(c.patch(f"{API}parametres/{self.ph.pk}/", {"decimales": 1}, format="json").status_code, 200)
 
+    def test_types_echantillon_geres_et_proposes_aux_matrices(self):
+        self.assertEqual(self.as_(self.tech).post(API + "types-echantillon/", {"nom": "Eau"}, format="json").status_code, 403)
+        r = self.as_(self.rea).post(API + "types-echantillon/", {"nom": "Eau", "description": "Eaux de toute nature"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertIn({"id": r.data["id"], "nom": "Eau"}, self.as_(self.tech).get(API + "references/").data["types_echantillon"])
+        m = self.as_(self.rea).post(API + "matrices/", {"code": "EAU-MIN", "libelle": "Eau minérale", "type_echantillon": r.data["id"]}, format="json")
+        self.assertEqual(m.status_code, 201, m.data)
+        self.assertEqual(m.data["type_echantillon_nom"], "Eau")
+        self.assertEqual(self.as_(self.rea).get(API + "types-echantillon/", {"q": "eau"}).data[0]["nb_matrices"], 1)
+        self.as_(self.rea).patch(f"{API}types-echantillon/{r.data['id']}/", {"actif": False}, format="json")
+        self.assertEqual(self.as_(self.rea).get(API + "references/").data["types_echantillon"], [])
+
     def test_normes_remplacement(self):
         c = self.as_(self.rea)
         nouvelle = Norme.objects.create(reference="NORME-TEST-2", intitule="Nouvelle version")
