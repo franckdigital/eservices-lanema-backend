@@ -265,7 +265,7 @@ class UserAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all()
+    queryset = User.objects.select_related("client_profile").all()
     permission_classes = [permissions.IsAuthenticated]
     authentication_classes = [JWTAuthentication]
 

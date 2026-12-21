@@ -199,6 +199,26 @@ class ServiceSerializer(serializers.ModelSerializer):
         model = Service
         fields = ['id', 'nom', 'description', 'sous_direction', 'sous_direction_nom', 'direction']
 
+# Rôles du personnel du laboratoire attribuables depuis le formulaire utilisateur e-diligence (hors CLIENT / FOURNISSEUR,
+# qui s'inscrivent sur le portail client).
+ROLES_LABO_PERSONNEL = ['ADMIN', 'GESTIONNAIRE', 'TECHNICIEN', 'RECEPTION', 'COMPTABLE', 'SOUS_DIRECTEUR', 'SECRETAIRE']
+
+
+def appliquer_role_labo(user, labo_role):
+    """Crée, modifie ou retire le profil labo (clients.ClientProfile) du personnel. Un profil client ou fournisseur n'est
+    jamais supprimé ici."""
+    from clients.models import ClientProfile
+    actuel = ClientProfile.objects.filter(user=user).first()
+    if labo_role:
+        if actuel is None:
+            ClientProfile.objects.create(user=user, role=labo_role)
+        elif actuel.role != labo_role:
+            actuel.role = labo_role
+            actuel.save(update_fields=['role'])
+    elif actuel is not None and actuel.role in ROLES_LABO_PERSONNEL:
+        actuel.delete()
+
+
 class UserSerializer(serializers.ModelSerializer):
     telephone = serializers.CharField(source='profile.telephone', required=False, allow_blank=True)
     service_obj = ServiceSerializer(source='profile.service', read_only=True)
@@ -249,6 +269,10 @@ class UserSerializer(serializers.ModelSerializer):
     empreinte_hash = serializers.SerializerMethodField()
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     profile = serializers.SerializerMethodField(read_only=True)
+    # Rôle au laboratoire (clients.ClientProfile.role) : attribué depuis le même formulaire que le rôle e-diligence.
+    # Vide = aucun accès au portail du laboratoire.
+    labo_role = serializers.ChoiceField(choices=[('', 'Aucun')] + [(r, r) for r in ROLES_LABO_PERSONNEL],
+                                        required=False, allow_blank=True, write_only=True)
 
     class Meta:
         model = User
@@ -256,12 +280,24 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'username', 'email', 'first_name', 'last_name', 'is_active',
             'role', 'role_display', 'service', 'service_obj',
             'cabinet', 'direction_generale', 'direction', 'sous_direction', 'site',
-            'matricule', 'empreinte_hash', 'telephone', 'password', 'profile'
+            'matricule', 'empreinte_hash', 'telephone', 'password', 'profile', 'labo_role'
         ]
         read_only_fields = ['id', 'role_display', 'empreinte_hash', 'service_obj']
 
     def get_empreinte_hash(self, obj):
         return None
+
+    def validate_labo_role(self, value):
+        # Attribuer un rôle au laboratoire (dont Admin) est réservé à l'administrateur e-diligence ou du laboratoire.
+        request = self.context.get('request')
+        u = getattr(request, 'user', None)
+        est_admin = bool(u and u.is_authenticated and (
+            u.is_superuser
+            or getattr(getattr(u, 'profile', None), 'role', None) == 'ADMIN'
+            or getattr(getattr(u, 'client_profile', None), 'role', None) == 'ADMIN'))
+        if not est_admin:
+            raise serializers.ValidationError("Seul un administrateur peut attribuer un rôle au laboratoire.")
+        return value
 
     def get_profile(self, obj):
         try:
@@ -319,6 +355,7 @@ class UserSerializer(serializers.ModelSerializer):
         sous_direction     = _pop('sous_direction')
         site               = _pop('site')
         role               = _pop('role')
+        labo_role          = validated_data.pop('labo_role', None)
         # Mot de passe
         password = validated_data.pop('password', None)
         # Update user fields
@@ -387,6 +424,8 @@ class UserSerializer(serializers.ModelSerializer):
                     logger.info(f'[UserSerializer] Correction du rôle: {profile.role} -> {new_role}')
                     profile.role = new_role
             profile.save()
+        if labo_role is not None:
+            appliquer_role_labo(instance, labo_role)
         return instance
 
     def create(self, validated_data):
@@ -409,6 +448,7 @@ class UserSerializer(serializers.ModelSerializer):
         site               = validated_data.pop('site',               profile_data.get('site'))
         matricule          = validated_data.pop('matricule',          profile_data.get('matricule'))
         telephone          = validated_data.pop('telephone',          profile_data.get('telephone'))
+        labo_role          = validated_data.pop('labo_role', None)
         # Chaîne vide → null pour respecter unique=True
         if isinstance(telephone, str):
             telephone = telephone.strip() or None
@@ -448,11 +488,14 @@ class UserSerializer(serializers.ModelSerializer):
             profile.matricule          = matricule          or profile.matricule
             profile.telephone          = telephone          or profile.telephone
             profile.save()
-        
+        if labo_role:
+            appliquer_role_labo(user, labo_role)
         return user
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        cp = getattr(instance, 'client_profile', None)
+        data['labo_role'] = cp.role if cp else ''
         # S'assurer que tous les champs principaux sont présents
         for champ in ['id', 'username', 'email', 'first_name', 'last_name']:
             if champ not in data:

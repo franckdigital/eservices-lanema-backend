@@ -135,3 +135,44 @@ class DroitsFacturationTests(TestCase):
         UserProfile.objects.filter(user=sans_profil_labo).update(role="FACTURATION")
         c.force_authenticate(User.objects.get(pk=sans_profil_labo.pk))
         self.assertEqual(c.get("/api/auth/me/").data["role"], "COMPTABLE")
+
+
+class RoleLaboDepuisUtilisateursTests(TestCase):
+    """Champ « Rôle au laboratoire » du formulaire Utilisateurs e-diligence (/admin/users)."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user("admin_users", password="x")
+        UserProfile.objects.filter(user=self.admin).update(role="ADMIN")
+        self.api = APIClient()
+        self.api.force_authenticate(User.objects.get(pk=self.admin.pk))
+
+    def test_creer_un_technicien(self):
+        r = self.api.post("/api/users/", {"username": "tech_nouveau", "password": "Motdepasse@2026", "first_name": "T", "last_name": "N",
+                                          "role": "AGENT", "labo_role": "TECHNICIEN"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["labo_role"], "TECHNICIEN")
+        u = User.objects.get(username="tech_nouveau")
+        moi = APIClient(); moi.force_authenticate(u)
+        d = moi.get("/api/auth/me/").data
+        self.assertEqual((d["account_type"], d["role"]), ("labo", "TECHNICIEN"))  # compte labo seul : arrivée /app/fiches
+
+    def test_modifier_puis_retirer_le_role_labo(self):
+        u = User.objects.create_user("agent_dea", password="x")
+        self.assertEqual(self.api.patch(f"/api/users/{u.id}/", {"labo_role": "SOUS_DIRECTEUR"}, format="json").status_code, 200)
+        self.assertEqual(ClientProfile.objects.get(user=u).role, "SOUS_DIRECTEUR")
+        self.assertEqual(self.api.patch(f"/api/users/{u.id}/", {"labo_role": ""}, format="json").status_code, 200)
+        self.assertFalse(ClientProfile.objects.filter(user=u).exists())
+
+    def test_profil_client_jamais_supprime(self):
+        u = User.objects.create_user("client_x", password="x")
+        ClientProfile.objects.create(user=u, role="CLIENT")
+        self.api.patch(f"/api/users/{u.id}/", {"labo_role": ""}, format="json")
+        self.assertTrue(ClientProfile.objects.filter(user=u, role="CLIENT").exists())
+
+    def test_reserve_aux_administrateurs(self):
+        agent = User.objects.create_user("agent_simple", password="x")
+        cible = User.objects.create_user("cible", password="x")
+        api = APIClient(); api.force_authenticate(User.objects.get(pk=agent.pk))
+        r = api.patch(f"/api/users/{cible.id}/", {"labo_role": "ADMIN"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(ClientProfile.objects.filter(user=cible).exists())
