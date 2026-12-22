@@ -1,6 +1,8 @@
 from django.db.models import Count, F
+from django.db.models.deletion import ProtectedError
 
 from rest_framework import permissions, viewsets
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,16 +15,58 @@ from .serializers import (
 )
 
 
+class SuppressionGeree(permissions.IsAuthenticated):
+    """Lecture, création et modification comme avant ; la suppression est réservée au droit metrologie.manage."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        if request.method == "DELETE":
+            from clients.permissions_catalog import user_has_permission
+
+            return user_has_permission(request.user, "metrologie.manage")
+        return True
+
+
+def synchroniser_dates(equipement):
+    """Les dates d'étalonnage de l'équipement (utilisées par les fiches et les alertes) suivent son dernier étalonnage enregistré."""
+    dernier = equipement.etalonnages.order_by("-date_etalonnage", "-id").first()
+    equipement.date_dernier_etalonnage = dernier.date_etalonnage if dernier else None
+    equipement.date_prochain_etalonnage = dernier.date_prochain if dernier else None
+    equipement.save(update_fields=["date_dernier_etalonnage", "date_prochain_etalonnage"])
+
+
 class EquipementViewSet(viewsets.ModelViewSet):
     queryset = Equipement.objects.all().order_by("code")
     serializer_class = EquipementSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [SuppressionGeree]
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise ValidationError({"detail": "Cet équipement a déjà servi à des analyses : il ne peut pas être supprimé (traçabilité). Passez son statut à « Hors service »."})
 
 
 class EtalonnageViewSet(viewsets.ModelViewSet):
     queryset = Etalonnage.objects.select_related("equipement").all().order_by("-date_etalonnage")
     serializer_class = EtalonnageSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [SuppressionGeree]
+
+    def perform_create(self, serializer):
+        synchroniser_dates(serializer.save().equipement)
+
+    def perform_update(self, serializer):
+        ancien = serializer.instance.equipement
+        e = serializer.save()
+        synchroniser_dates(e.equipement)
+        if ancien.pk != e.equipement_id:
+            synchroniser_dates(ancien)
+
+    def perform_destroy(self, instance):
+        equipement = instance.equipement
+        instance.delete()
+        synchroniser_dates(equipement)
 
 
 class MetrologieDashboardStatsView(APIView):
@@ -93,13 +137,13 @@ def compute_equipements_kpis(date_debut=None, date_fin=None):
 class PanneEquipementViewSet(viewsets.ModelViewSet):
     queryset = PanneEquipement.objects.select_related("equipement").all()
     serializer_class = PanneEquipementSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [SuppressionGeree]
 
 
 class MaintenancePreventiveViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePreventive.objects.select_related("equipement").all()
     serializer_class = MaintenancePreventiveSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [SuppressionGeree]
 
 
 class EquipementsKPIView(APIView):

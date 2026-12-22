@@ -26,11 +26,16 @@ class EquipementSerializer(serializers.ModelSerializer):
 
 
 class EtalonnageSerializer(serializers.ModelSerializer):
+    equipement_code = serializers.CharField(source="equipement.code", read_only=True)
+    equipement_designation = serializers.CharField(source="equipement.designation", read_only=True)
+
     class Meta:
         model = Etalonnage
         fields = [
             "id",
             "equipement",
+            "equipement_code",
+            "equipement_designation",
             "date_etalonnage",
             "date_prochain",
             "prestataire",
