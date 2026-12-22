@@ -123,3 +123,18 @@ def notifier_admins(titre, message="", type_notification="ALERTE", priorite="HAU
     Notification.objects.bulk_create(notifications)
     _envoyer_push([(_expo_push_token(admin), titre, message) for admin in admins])
     return len(notifications)
+
+
+def notifier_permission(code, titre, message="", type_notification="INFO", priorite="NORMALE", lien="", exclure=None):
+    """Notifie les comptes labo actifs qui ont la permission `code` (role ADMIN ou droit accorde dans
+    LaboRolePermission), sauf `exclure` (ex. l'auteur, qui ne peut pas valider son propre travail)."""
+    from clients.models import LaboRolePermission
+
+    roles = set(LaboRolePermission.objects.filter(permission_code=code, is_granted=True).values_list("role", flat=True)) | {"ADMIN"}
+    users = User.objects.filter(client_profile__role__in=roles, is_active=True)
+    if exclure is not None:
+        users = users.exclude(pk=exclure.pk)
+    users = list(users)
+    Notification.objects.bulk_create([Notification(user=u, titre=titre, message=message, type_notification=type_notification, priorite=priorite, lien=lien) for u in users])
+    _envoyer_push([(_expo_push_token(u), titre, message) for u in users])
+    return len(users)

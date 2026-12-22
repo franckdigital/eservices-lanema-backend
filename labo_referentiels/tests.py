@@ -185,6 +185,35 @@ class MethodesTests(Base):
         self.assertEqual((r.status_code, r.data["statut"], r.data["date_effet"]), (200, "VALIDEE", timezone.localdate().isoformat()))
         self.assertEqual(r.data["validee_par_nom"], "Responsable")
 
+    def test_notifications_du_circuit_de_validation(self):
+        from notifications.models import Notification
+
+        sd = staff("sousdirecteur", "SOUS_DIRECTEUR")
+        m = self.methode()
+        v = m.versions.get()
+        self.complete(v)
+        url = f"{API}versions-methodes/{v.pk}/"
+        self.as_(self.rea).post(url + "soumettre/")
+        a_valider = Notification.objects.filter(titre="Méthode à valider : M-PH-01 v1")
+        destinataires = set(a_valider.values_list("user__username", flat=True))
+        self.assertTrue({"responsable", "admin"} <= destinataires, destinataires)
+        self.assertNotIn("redacteur", destinataires)  # l'auteur ne valide pas sa propre méthode
+        self.assertNotIn("technicien", destinataires)
+        from clients.permissions_catalog import user_has_permission
+
+        self.assertEqual("sousdirecteur" in destinataires, user_has_permission(sd, "referentiels.valider"))
+        self.as_(self.resp).post(url + "rejeter/", {"motif": "Préciser l'écart toléré"}, format="json")
+        self.assertTrue(Notification.objects.filter(user=self.rea, titre="Méthode à corriger : M-PH-01 v1", message="Préciser l'écart toléré").exists())
+        self.as_(self.rea).post(url + "soumettre/")
+        self.as_(self.resp).post(url + "valider/")
+        self.assertTrue(Notification.objects.filter(user=self.rea, titre="Méthode validée : M-PH-01 v1").exists())
+        r = self.as_(self.rea).post(API + "limites/", {"parametre": self.ph.pk, "matrice": self.eaux.pk, "reference_texte": "Texte X", "type_limite": "PLAGE", "valeur_min": "1", "valeur_max": "2",
+                                                       "date_effet": "2026-01-01"}, format="json")
+        self.assertTrue(Notification.objects.filter(user=self.resp, titre="Limite à valider : pH").exists())
+        self.assertFalse(Notification.objects.filter(user=self.rea, titre="Limite à valider : pH").exists())
+        self.as_(self.resp).post(f"{API}limites/{r.data['id']}/valider/")
+        self.assertTrue(Notification.objects.filter(user=self.rea, titre="Limite validée : pH").exists())
+
     def test_version_validee_non_modifiable(self):
         m, v = self.version_validee()
         c = self.as_(self.rea)

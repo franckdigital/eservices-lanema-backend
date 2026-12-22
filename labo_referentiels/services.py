@@ -14,6 +14,20 @@ from .models import ImportFichier, LimiteApplicable, ModeleFiche, VersionMethode
 
 # ---------------------------------------------------------------- Méthodes versionnées
 @transaction.atomic
+
+def _notifier_valideurs(titre, message, lien, auteur):
+    from notifications.models import notifier_permission
+
+    notifier_permission("referentiels.valider", titre, message, type_notification="QUALITE", priorite="HAUTE", lien=lien, exclure=auteur)
+
+
+def _notifier_auteur(auteur, titre, message, lien, alerte=False):
+    if auteur is None:
+        return
+    from notifications.models import creer_notification
+
+    creer_notification(auteur, titre, message, type_notification="ALERTE" if alerte else "QUALITE", priorite="HAUTE" if alerte else "NORMALE", lien=lien)
+
 def creer_methode(user, methode_data, version_data=None):
     from .models import MethodeAnalyse
 
@@ -57,6 +71,7 @@ def soumettre_version(v, user):
         raise ValidationError({"detail": "Décrivez au moins une étape du protocole opératoire."})
     v.statut, v.motif_rejet = "EN_VALIDATION", ""
     v.save(update_fields=["statut", "motif_rejet"])
+    _notifier_valideurs(f"Méthode à valider : {v.methode.code} v{v.numero}", f"{v.methode.intitule} - soumise par {_qui(user)}", "/app/referentiels#methodes", user)
     return v
 
 
@@ -72,6 +87,7 @@ def valider_version(v, user, date_effet=None):
         ancienne.save(update_fields=["statut", "date_fin"])
     v.statut, v.date_effet, v.date_fin, v.validee_par, v.validee_le = "VALIDEE", effet, None, user, timezone.now()
     v.save()
+    _notifier_auteur(v.redigee_par, f"Méthode validée : {v.methode.code} v{v.numero}", f"{v.methode.intitule} - en vigueur le {effet:%d/%m/%Y}, validée par {_qui(user)}", "/app/referentiels#methodes")
     return v
 
 
@@ -82,6 +98,8 @@ def rejeter_version(v, user, motif):
         raise ValidationError({"motif": "Indiquez ce qui doit être corrigé."})
     v.statut, v.motif_rejet = "BROUILLON", motif.strip()
     v.save(update_fields=["statut", "motif_rejet"])
+    if v.redigee_par_id != user.pk:
+        _notifier_auteur(v.redigee_par, f"Méthode à corriger : {v.methode.code} v{v.numero}", v.motif_rejet[:300], "/app/referentiels#methodes", alerte=True)
     return v
 
 
@@ -127,7 +145,16 @@ def valider_limite(l, user):
             raise ValidationError({"detail": f"Cette limite chevauche une limite validée ({v.date_effet:%d/%m/%Y}" + (f" au {v.date_fin:%d/%m/%Y}" if v.date_fin else " sans fin") + ") : abrogez-la ou fixez sa date de fin."})
     l.statut, l.validee_par, l.validee_le = "VALIDEE", user, timezone.now()
     l.save(update_fields=["statut", "validee_par", "validee_le"])
+    _notifier_auteur(l.saisi_par, f"Limite validée : {l.parametre.libelle}", f"{_limite(l)} - validée par {_qui(user)}", "/app/referentiels#limites")
     return l
+
+
+def limite_saisie(l, user):
+    _notifier_valideurs(f"Limite à valider : {l.parametre.libelle}", f"{_limite(l)} - saisie par {_qui(user)}", "/app/referentiels#limites", user)
+
+
+def _limite(l):
+    return f"{l.matrice.libelle if l.matrice_id else 'toutes matrices'} · {l.norme.reference if l.norme_id else l.reference_texte}"
 
 
 def abroger_limite(l, user, date_fin=None):
@@ -155,8 +182,10 @@ def deposer_version_modele(modele, fichier, user, commentaire=""):
         raise ValidationError({"fichier": "Ce fichier est identique à la dernière version déposée."})
     if modele.versions.filter(statut="BROUILLON").exists():
         raise ValidationError({"detail": "Une version est déjà en brouillon : validez-la ou supprimez-la avant d'en déposer une autre."})
-    return VersionModeleFiche.objects.create(modele=modele, numero=(dernier.numero + 1) if dernier else 1, fichier=ContentFile(contenu, name=fichier.name), nom_original=fichier.name[:255],
+    v = VersionModeleFiche.objects.create(modele=modele, numero=(dernier.numero + 1) if dernier else 1, fichier=ContentFile(contenu, name=fichier.name), nom_original=fichier.name[:255],
                                              hash_sha256=empreinte, taille=len(contenu), commentaire=(commentaire or "")[:255], analyse=analyse, depose_par=user)
+    _notifier_valideurs(f"Modèle de fiche à valider : {modele.code} v{v.numero}", f"{modele.titre} - déposé par {_qui(user)}", "/app/referentiels#modeles", user)
+    return v
 
 
 @transaction.atomic
@@ -168,6 +197,7 @@ def valider_version_modele(v, user):
     v.modele.versions.filter(statut="VALIDE").update(statut="OBSOLETE")
     v.statut, v.validee_par, v.validee_le = "VALIDE", user, timezone.now()
     v.save(update_fields=["statut", "validee_par", "validee_le"])
+    _notifier_auteur(v.depose_par, f"Modèle de fiche validé : {v.modele.code} v{v.numero}", f"{v.modele.titre} - validé par {_qui(user)}", "/app/referentiels#modeles")
     return v
 
 
@@ -202,3 +232,7 @@ def rattacher_import(imp, user, modele=None, nouveau=None):
     imp.statut, imp.modele_version = "RATTACHE", v
     imp.save(update_fields=["statut", "modele_version"])
     return v
+
+
+def _qui(user):
+    return (user.get_full_name() or user.username) if user else "—"

@@ -426,6 +426,10 @@ def soumettre_version(v, user):
     _exiger_tests(v)
     v.statut, v.motif_rejet = "EN_VALIDATION", ""
     v.save(update_fields=["statut", "motif_rejet", "structure"])
+    from notifications.models import notifier_permission
+
+    notifier_permission("referentiels.valider", f"Fiche technique à valider : {v.gabarit.code} v{v.numero}", f"{v.gabarit.titre} - soumise par {user.get_full_name() or user.username}",
+                        type_notification="QUALITE", priorite="HAUTE", lien="/app/fiches#concepteur", exclure=user)
     return v
 
 
@@ -439,6 +443,7 @@ def valider_version(v, user):
     v.gabarit.versions.filter(statut="VALIDEE").exclude(pk=v.pk).update(statut="OBSOLETE")
     v.statut, v.validee_par, v.validee_le = "VALIDEE", user, timezone.now()
     v.save()
+    _notifier_redacteur(v, f"Fiche technique validée : {v.gabarit.code} v{v.numero}", f"{v.gabarit.titre} - validée par {user.get_full_name() or user.username}")
     return v
 
 
@@ -449,7 +454,16 @@ def rejeter_version(v, user, motif):
         raise _err("Indiquez ce qui doit être corrigé.", "motif")
     v.statut, v.motif_rejet = "BROUILLON", motif.strip()
     v.save(update_fields=["statut", "motif_rejet"])
+    if v.redigee_par_id != user.pk:
+        _notifier_redacteur(v, f"Fiche technique à corriger : {v.gabarit.code} v{v.numero}", v.motif_rejet[:300], alerte=True)
     return v
+
+
+def _notifier_redacteur(v, titre, message, alerte=False):
+    if v.redigee_par_id:
+        from notifications.models import creer_notification
+
+        creer_notification(v.redigee_par, titre, message, type_notification="ALERTE" if alerte else "QUALITE", priorite="HAUTE" if alerte else "NORMALE", lien="/app/fiches#concepteur")
 
 
 def nouvelle_version(g, user, motif=""):

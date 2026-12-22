@@ -220,6 +220,7 @@ class LimiteViewSet(Base):
         services.controler_limite(l)
         serializer.save(saisi_par=self.request.user)
         journaliser(self.request, "CREATE", serializer.instance, changements={"parametre": l.parametre.libelle})
+        services.limite_saisie(serializer.instance, self.request.user)
 
     def perform_update(self, serializer):
         services.controler_limite(LimiteApplicable(**{**{f.name: getattr(serializer.instance, f.name) for f in serializer.instance._meta.fields if f.name != "id"}, **serializer.validated_data}))
