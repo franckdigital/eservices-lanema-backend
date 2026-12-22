@@ -29,7 +29,14 @@ class Droit(permissions.BasePermission):
         u = request.user
         if not (u and u.is_authenticated):
             return False
-        return user_has_permission(u, "referentiels.view" if request.method in permissions.SAFE_METHODS else "referentiels.manage")
+        if request.method in permissions.SAFE_METHODS:
+            return user_has_permission(u, "referentiels.view")
+        if getattr(view, "action", None) in ACTIONS_VALIDEUR:  # un valideur (ex. sous-directeur) n'a pas forcément le droit de rédiger
+            return user_has_permission(u, "referentiels.valider")
+        return user_has_permission(u, "referentiels.manage")
+
+
+ACTIONS_VALIDEUR = ("valider", "rejeter", "abroger")
 
 
 def exiger_validation(user):

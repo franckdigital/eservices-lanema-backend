@@ -214,6 +214,28 @@ class MethodesTests(Base):
         self.as_(self.resp).post(f"{API}limites/{r.data['id']}/valider/")
         self.assertTrue(Notification.objects.filter(user=self.rea, titre="Limite validée : pH").exists())
 
+    def test_le_sous_directeur_valide_sans_droit_de_rediger(self):
+        from clients.permissions_catalog import user_has_permission
+
+        sd = staff("sd", "SOUS_DIRECTEUR")
+        self.assertEqual((user_has_permission(sd, "referentiels.manage"), user_has_permission(sd, "referentiels.valider")), (False, True))
+        m = self.methode()
+        v = m.versions.get()
+        self.complete(v)
+        url = f"{API}versions-methodes/{v.pk}/"
+        self.as_(self.rea).post(url + "soumettre/")
+        self.assertEqual(self.as_(sd).post(url + "soumettre/").status_code, 403)  # il ne rédige pas
+        self.assertEqual(self.as_(sd).post(url + "rejeter/", {"motif": "À revoir"}, format="json").status_code, 200)
+        self.as_(self.rea).post(url + "soumettre/")
+        r = self.as_(sd).post(url + "valider/")
+        self.assertEqual((r.status_code, r.data["statut"]), (200, "VALIDEE"))
+        self.assertEqual(self.as_(self.tech).post(url + "valider/").status_code, 403)
+        l = self.as_(self.rea).post(API + "limites/", {"parametre": self.ph.pk, "matrice": self.eaux.pk, "reference_texte": "Texte X", "type_limite": "PLAGE", "valeur_min": "1", "valeur_max": "2",
+                                                       "date_effet": "2026-01-01"}, format="json").data["id"]
+        self.assertEqual(self.as_(sd).post(f"{API}limites/{l}/valider/").status_code, 200)
+        self.assertEqual(self.as_(sd).post(f"{API}limites/{l}/abroger/", {}, format="json").status_code, 200)
+        self.assertEqual(self.as_(sd).patch(f"{API}methodes/{m.pk}/", {"accreditee": False}, format="json").status_code, 403)
+
     def test_version_validee_non_modifiable(self):
         m, v = self.version_validee()
         c = self.as_(self.rea)

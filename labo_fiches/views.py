@@ -223,8 +223,20 @@ class VersionView(APIView):
         return Response(version_json(v, True))
 
 
+class ConceptionOuValidation(permissions.BasePermission):
+    """Valider / renvoyer une fiche technique : referentiels.valider suffit (le valideur ne conçoit pas forcément les fiches)."""
+
+    def has_permission(self, request, view):
+        u = request.user
+        if not (u and u.is_authenticated):
+            return False
+        if view.kwargs.get("action") in ("valider", "rejeter"):
+            return user_has_permission(u, "referentiels.valider")
+        return Conception().has_permission(request, view)
+
+
 class VersionActionView(APIView):
-    permission_classes = [Conception]
+    permission_classes = [ConceptionOuValidation]
 
     def post(self, request, pk, action):
         v = get_object_or_404(VersionGabarit, pk=pk)

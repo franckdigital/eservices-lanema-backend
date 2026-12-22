@@ -201,6 +201,17 @@ class StructureEtVersionsTests(Base):
         v1.refresh_from_db()
         self.assertEqual((v1.statut, g.version_validee()), ("OBSOLETE", v2))
 
+    def test_le_sous_directeur_valide_une_fiche_sans_la_concevoir(self):
+        sd = staff("sd", "SOUS_DIRECTEUR")
+        g = self.gabarit(valider=False)
+        v = g.versions.get()
+        services.soumettre_version(v, self.redacteur)
+        self.assertEqual(self.as_(sd).post(API + f"versions/{v.pk}/tester/", format="json").status_code, 403)  # il ne conçoit pas
+        r = self.as_(sd).post(API + f"versions/{v.pk}/valider/", format="json")
+        self.assertEqual(r.status_code, 200, getattr(r, "data", None))
+        v.refresh_from_db()
+        self.assertEqual(v.statut, "VALIDEE")
+
     def test_api_conception_et_droits(self):
         r = self.as_(self.tech).post(API + "gabarits/", {"code": "FT-X", "titre": "X"}, format="json")
         self.assertEqual(r.status_code, 403)
