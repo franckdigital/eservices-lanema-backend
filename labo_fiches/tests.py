@@ -67,6 +67,13 @@ class MoteurTests(SimpleTestCase):
         self.assertEqual(moteur.evaluer("SI(a > 5 ET a <> 7; 1; 0)", {"a": 6}), Decimal("1"))
         self.assertEqual(moteur.evaluer("SI(a = 0; 0; 10 / a)", {"a": 0}), Decimal("0"))  # branche non retenue jamais calculée
 
+    def test_virgule_decimale_dans_un_controle(self):
+        v = {"ph_1": "7,02", "ph_2": "7,20"}
+        self.assertTrue(moteur.evaluer("ABS(ph_1 - ph_2) > 0,1", v))  # sans point-virgule : 0,1 est un nombre décimal
+        self.assertFalse(moteur.evaluer("ABS(ph_1 - ph_2) > 0,5", v))
+        self.assertEqual(moteur.evaluer("MAX(1,2)", {}), Decimal("2"))  # dans une fonction, la virgule reste un séparateur (Excel)
+        self.assertEqual(moteur.evaluer("ARRONDI(2.345,2)", {}), Decimal("2.35"))
+
     def test_code_python_refuse(self):
         for f in ("__import__('os').system('dir')", "a.__class__", "(lambda: 1)()", "'texte'", "[1, 2]", "a if a else 1", "open('x')", "a % 2", "a // 2", "True"):
             with self.assertRaises(moteur.ErreurFormule, msg=f):

@@ -182,6 +182,21 @@ _CMP = {ast.Lt: lambda a, b: a < b, ast.LtE: lambda a, b: a <= b, ast.Gt: lambda
 _NOM = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def _virgules_hors_fonctions(f):
+    """Sans point-virgule, une virgule entre deux chiffres hors de toute parenthèse ne peut pas séparer des arguments :
+    c'est une virgule décimale (ex. « ABS(ph_1 - ph_2) > 0,1 »). Dans une fonction, elle reste un séparateur (notation Excel)."""
+    sortie, prof = [], 0
+    for i, ch in enumerate(f):
+        if ch == "(":
+            prof += 1
+        elif ch == ")":
+            prof = max(prof - 1, 0)
+        elif ch == "," and prof == 0 and 0 < i < len(f) - 1 and f[i - 1].isdigit() and f[i + 1].isdigit():
+            ch = "."
+        sortie.append(ch)
+    return "".join(sortie)
+
+
 def _preparer(formule):
     if not isinstance(formule, str) or not formule.strip():
         raise ErreurFormule("Formule vide.")
@@ -192,6 +207,8 @@ def _preparer(formule):
     # Sans point-virgule, la virgule sépare les arguments (notation anglaise d'Excel).
     if ";" in f:
         f = re.sub(r"(?<=\d),(?=\d)", ".", f)
+    else:
+        f = _virgules_hors_fonctions(f)
     f = f.replace(";", ",").replace("^", "**").replace("<>", "!=")
     f = re.sub(r"(?<![<>!=])=(?!=)", "==", f)
     f = re.sub(r"\bET\b", " and ", f)
