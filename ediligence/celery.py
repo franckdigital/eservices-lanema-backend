@@ -22,12 +22,20 @@ def get_installed_apps():
 
 app.autodiscover_tasks(get_installed_apps)
 
+# Modules de tâches qui ne s'appellent pas tasks.py : l'autodiscover ne les voit pas,
+# le worker rejetait donc leurs tâches ("unregistered task").
+# Seul tasks_presence est enregistré volontairement : geofencing_tasks contient
+# cleanup_old_locations (suppression des positions GPS > 7 jours) et ne doit pas
+# être activé sans décision explicite.
+app.conf.imports = ('core.tasks_presence',)
+
 # Configuration du scheduler Beat
 app.conf.beat_schedule = {
-    'check-agent-exits-every-5-minutes': {
-        'task': 'core.tasks_presence.check_agent_exits',
-        'schedule': 300.0,  # 5 minutes en secondes
-        'options': {'expires': 290.0}  # Expire avant la prochaine exécution
+    # check_agent_exits (sorties > 1 h -> statut 'absent') n'est pas planifié :
+    # les sorties ne sont pas retenues ; la tâche n'a d'ailleurs jamais tourné.
+    'remind-forgotten-departures-at-16h15': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)
     },
     'auto-close-forgotten-departures-at-17h': {
         'task': 'core.tasks_presence.auto_close_forgotten_departures',

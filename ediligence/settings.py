@@ -364,10 +364,16 @@ CELERY_TIMEZONE = 'UTC'
 CELERY_ENABLE_UTC = True
 
 # Celery Beat Schedule
+from celery.schedules import crontab  # noqa: E402
 CELERY_BEAT_SCHEDULE = {
-    'check-agent-exits-every-5-minutes': {
-        'task': 'core.tasks_presence.check_agent_exits',
-        'schedule': 300.0,
+    # check_agent_exits volontairement non planifié (sorties non retenues), voir celery.py
+    'remind-forgotten-departures-at-16h15': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)
+    },
+    'auto-close-forgotten-departures-at-17h': {
+        'task': 'core.tasks_presence.auto_close_forgotten_departures',
+        'schedule': crontab(hour=17, minute=0),  # 17h00 (UTC = heure d'Abidjan)
     },
     'watch-scan-folder-every-30-seconds': {
         'task': 'core.tasks_scanner.watch_scan_folder',

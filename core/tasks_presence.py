@@ -321,6 +321,55 @@ def auto_close_forgotten_departures():
     logger.info("✅ Fermeture automatique des présences terminée")
 
 @shared_task
+def remind_forgotten_departures():
+    """
+    Rappel de pointage du départ, envoyé à 16h15 (Celery Beat) aux agents qui ont
+    pointé leur arrivée aujourd'hui mais pas encore leur départ.
+    Notification in-app + push. Ne modifie aucune présence : la fermeture
+    automatique reste faite à 17h00 par auto_close_forgotten_departures.
+    """
+    current_date = timezone.now().date()
+    presences = Presence.objects.filter(
+        date_presence=current_date,
+        heure_arrivee__isnull=False,
+        heure_depart__isnull=True,
+    ).select_related('agent', 'agent__user')
+
+    titre = "Pensez à pointer votre départ"
+    message = (
+        "Vous avez pointé votre arrivée aujourd'hui mais pas encore votre départ. "
+        "Pensez à pointer votre départ avant de quitter le site. "
+        "Sans pointage, le départ sera enregistré automatiquement à 16h30 "
+        "et compté comme départ non pointé."
+    )
+
+    envoyes = 0
+    for presence in presences:
+        user = getattr(presence.agent, 'user', None)
+        if not user:
+            continue
+        try:
+            Notification.objects.create(
+                user=user,
+                type_notif='rappel',
+                contenu=message,
+                message=message,
+                lien='/presences',
+                read=False,
+            )
+            send_push_to_user(user, titre, message, data={
+                'type': 'rappel_depart',
+                'presence_id': str(presence.id),
+            })
+            envoyes += 1
+        except Exception as e:
+            logger.error(f"❌ Rappel de départ non envoyé à {user.username}: {e}")
+
+    logger.info(f"🔔 Rappel de pointage du départ envoyé à {envoyes} agent(s)")
+    return envoyes
+
+
+@shared_task
 def update_presence_departure_status():
     """
     Mettre à jour le statut des boutons de départ sur l'application mobile
