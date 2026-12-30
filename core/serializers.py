@@ -576,8 +576,8 @@ class PresenceSerializer(serializers.ModelSerializer):
 
     def _org_agent(self, obj):
         """Rattachement (service, sous-direction, direction) de l'agent, avec replis :
-        service du compte Agent, sinon celui de sa fiche RH ; direction via la
-        sous-direction, sinon l'ancien lien direct du service, sinon la fiche RH.
+        compte Agent, puis profil utilisateur (Gestion des utilisateurs), puis fiche RH ;
+        direction via la sous-direction, l'ancien lien direct du service, le profil, la fiche RH.
         Mis en cache par agent/fiche (la liste des présences répète les mêmes agents)."""
         cache = getattr(self, '_cache_org', None)
         if cache is None:
@@ -591,13 +591,23 @@ class PresenceSerializer(serializers.ModelSerializer):
         if fiche is None and obj.agent_id and obj.agent.user_id:
             fiche = (FicheAgent.objects.select_related('service', 'sous_direction', 'direction')
                      .filter(user_id=obj.agent.user_id).first())
+        # Profil utilisateur (Gestion des utilisateurs) : service / sous-direction / direction
+        user_id = obj.agent.user_id if obj.agent_id else (fiche.user_id if fiche else None)
+        profil = None
+        if user_id:
+            from .models import UserProfile
+            profil = (UserProfile.objects.select_related('service', 'sous_direction', 'direction')
+                      .filter(user_id=user_id).first())
+
+        def champ(source, nom):
+            return getattr(source, nom) if source is not None and getattr(source, f'{nom}_id', None) else None
+
         service = (obj.agent.service if obj.agent_id and obj.agent.service_id else None) \
-            or (fiche.service if fiche and fiche.service_id else None)
-        sous_direction = (service.sous_direction if service and service.sous_direction_id else None) \
-            or (fiche.sous_direction if fiche and fiche.sous_direction_id else None)
-        direction = (sous_direction.direction if sous_direction and sous_direction.direction_id else None) \
-            or (service.direction if service and service.direction_id else None) \
-            or (fiche.direction if fiche and fiche.direction_id else None)
+            or champ(profil, 'service') or champ(fiche, 'service')
+        sous_direction = champ(service, 'sous_direction') \
+            or champ(profil, 'sous_direction') or champ(fiche, 'sous_direction')
+        direction = champ(sous_direction, 'direction') or champ(service, 'direction') \
+            or champ(profil, 'direction') or champ(fiche, 'direction')
 
         org = None
         if service or sous_direction or direction:
