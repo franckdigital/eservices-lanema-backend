@@ -1788,7 +1788,11 @@ class MaPresenceDuJourView(APIView):
         try:
             presence = Presence.objects.get(agent=agent, date_presence=today)
             serializer = PresenceSerializer(presence)
-            return Response(serializer.data)
+            data = dict(serializer.data)
+            # Départ fermé automatiquement à 16h30 : l'app mobile laisse le bouton
+            # « Pointer départ » actif pour que l'agent pointe son heure réelle.
+            data['depart_automatique'] = est_depart_automatique(presence)
+            return Response(data)
         except Presence.DoesNotExist:
             # Aucune présence trouvée pour aujourd'hui
             return Response(None, status=status.HTTP_404_NOT_FOUND)

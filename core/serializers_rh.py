@@ -49,6 +49,7 @@ class FicheAgentSerializer(serializers.ModelSerializer):
         from django.db.models import Q
         from django.utils import timezone
         from .models import Presence
+        from .tasks_presence import est_depart_automatique
 
         today = timezone.now().date()
         query = Q(fiche_agent=obj)
@@ -60,6 +61,8 @@ class FicheAgentSerializer(serializers.ModelSerializer):
         return {
             'heure_arrivee': presence.heure_arrivee.strftime('%H:%M:%S') if presence.heure_arrivee else None,
             'heure_depart': presence.heure_depart.strftime('%H:%M:%S') if presence.heure_depart else None,
+            # Départ fermé automatiquement à 16h30 : le bouton Départ reste actif
+            'depart_automatique': est_depart_automatique(presence),
             'statut': presence.statut,
         }
 
