@@ -320,29 +320,34 @@ def auto_close_forgotten_departures():
 
     logger.info("✅ Fermeture automatique des présences terminée")
 
-@shared_task
-def remind_forgotten_departures():
-    """
-    Rappel de pointage du départ, envoyé à 16h15 (Celery Beat) aux agents qui ont
-    pointé leur arrivée aujourd'hui mais pas encore leur départ.
-    Notification in-app + push. Ne modifie aucune présence : la fermeture
-    automatique reste faite à 17h00 par auto_close_forgotten_departures.
-    """
-    current_date = timezone.now().date()
-    presences = Presence.objects.filter(
-        date_presence=current_date,
+DEPART_AUTO_16H30 = "Départ automatique à 16h30"
+
+TITRE_RAPPEL_DEPART = "Pensez à pointer votre départ"
+MESSAGE_RAPPEL_DEPART = (
+    "Vous avez pointé votre arrivée aujourd'hui mais pas encore votre départ. "
+    "Pensez à pointer votre départ avant de quitter le site. "
+    "Sans pointage, le départ sera enregistré automatiquement à 16h30 "
+    "et compté comme départ non pointé."
+)
+
+
+def presences_sans_depart(date_presence=None):
+    """Présences du jour avec arrivée pointée mais sans départ."""
+    date_presence = date_presence or timezone.now().date()
+    return Presence.objects.filter(
+        date_presence=date_presence,
         heure_arrivee__isnull=False,
         heure_depart__isnull=True,
     ).select_related('agent', 'agent__user')
 
-    titre = "Pensez à pointer votre départ"
-    message = (
-        "Vous avez pointé votre arrivée aujourd'hui mais pas encore votre départ. "
-        "Pensez à pointer votre départ avant de quitter le site. "
-        "Sans pointage, le départ sera enregistré automatiquement à 16h30 "
-        "et compté comme départ non pointé."
-    )
 
+def envoyer_rappels_depart(presences=None):
+    """
+    Envoie le rappel de pointage du départ (in-app + push) aux agents concernés.
+    Ne modifie aucune présence. Retourne le nombre d'agents notifiés.
+    """
+    if presences is None:
+        presences = presences_sans_depart()
     envoyes = 0
     for presence in presences:
         user = getattr(presence.agent, 'user', None)
@@ -352,19 +357,51 @@ def remind_forgotten_departures():
             Notification.objects.create(
                 user=user,
                 type_notif='rappel',
-                contenu=message,
-                message=message,
+                contenu=MESSAGE_RAPPEL_DEPART,
+                message=MESSAGE_RAPPEL_DEPART,
                 lien='/presences',
                 read=False,
             )
-            send_push_to_user(user, titre, message, data={
+            send_push_to_user(user, TITRE_RAPPEL_DEPART, MESSAGE_RAPPEL_DEPART, data={
                 'type': 'rappel_depart',
                 'presence_id': str(presence.id),
             })
             envoyes += 1
         except Exception as e:
             logger.error(f"❌ Rappel de départ non envoyé à {user.username}: {e}")
+    return envoyes
 
+
+def est_depart_automatique(presence):
+    """Vrai si le départ a été posé à 16h30 par la fermeture automatique (pas de GPS)."""
+    return bool(presence.heure_depart) and DEPART_AUTO_16H30 in (presence.commentaire or '')
+
+
+def remplacer_depart_automatique(presence, heure_reelle):
+    """
+    Remplace le départ automatique de 16h30 par l'heure réellement pointée
+    (agent resté au-delà de 17h). Le marqueur « Départ automatique à 16h30 »
+    est retiré du commentaire : la journée n'est plus un départ non pointé et
+    les heures (y compris supplémentaires) sont comptées.
+    """
+    commentaire = (presence.commentaire or '').replace(
+        f" | {DEPART_AUTO_16H30} (non pointé, pas de données GPS)", ""
+    ).replace(f"{DEPART_AUTO_16H30} (non pointé, pas de données GPS)", "").strip(' |')
+    presence.heure_depart = heure_reelle
+    presence.commentaire = (
+        f"{commentaire} | Départ pointé à {heure_reelle.strftime('%H:%M')} "
+        f"(remplace la fermeture automatique de 16h30)"
+    ).strip(' |')
+
+
+@shared_task
+def remind_forgotten_departures():
+    """
+    Rappel de pointage du départ, planifié à 14h30, 15h30 et 16h15 (Celery Beat),
+    pour les agents qui ont pointé leur arrivée mais pas encore leur départ.
+    Peut aussi être déclenché manuellement par un administrateur (Paramètres).
+    """
+    envoyes = envoyer_rappels_depart()
     logger.info(f"🔔 Rappel de pointage du départ envoyé à {envoyes} agent(s)")
     return envoyes
 

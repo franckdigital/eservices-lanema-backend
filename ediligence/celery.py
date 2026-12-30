@@ -33,6 +33,14 @@ app.conf.imports = ('core.tasks_presence',)
 app.conf.beat_schedule = {
     # check_agent_exits (sorties > 1 h -> statut 'absent') n'est pas planifié :
     # les sorties ne sont pas retenues ; la tâche n'a d'ailleurs jamais tourné.
+    'remind-forgotten-departures-at-14h30': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=14, minute=30),  # 14h30 (UTC = heure d'Abidjan)
+    },
+    'remind-forgotten-departures-at-15h30': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=15, minute=30),  # 15h30 (UTC = heure d'Abidjan)
+    },
     'remind-forgotten-departures-at-16h15': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)

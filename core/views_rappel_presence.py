@@ -1,0 +1,61 @@
+"""
+Rappels de pointage du départ — déclenchement manuel par un administrateur
+(page Paramètres). Les rappels automatiques sont planifiés à 14h30, 15h30 et
+16h15 par Celery Beat (core.tasks_presence.remind_forgotten_departures).
+"""
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .tasks_presence import presences_sans_depart, envoyer_rappels_depart
+
+HORAIRES_RAPPELS = ['14:30', '15:30', '16:15']
+HEURE_FERMETURE_AUTO = '17:00'
+
+
+def _est_admin(user):
+    profile = getattr(user, 'profile', None)
+    return bool(user.is_superuser or (profile and profile.role == 'ADMIN'))
+
+
+class RappelDepartView(APIView):
+    """
+    GET  : agents qui ont pointé leur arrivée aujourd'hui sans pointer leur départ.
+    POST : leur envoie immédiatement le rappel (notification + push).
+    Réservé aux administrateurs.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _refuser(self):
+        return Response({'error': 'Action réservée aux administrateurs.'}, status=status.HTTP_403_FORBIDDEN)
+
+    def get(self, request):
+        if not _est_admin(request.user):
+            return self._refuser()
+        agents = []
+        for p in presences_sans_depart().order_by('heure_arrivee'):
+            a = p.agent
+            agents.append({
+                'presence_id': p.id,
+                'nom': f"{a.nom or ''} {a.prenom or ''}".strip() or getattr(a.user, 'username', ''),
+                'matricule': getattr(a, 'matricule', '') or '',
+                'heure_arrivee': p.heure_arrivee.strftime('%H:%M') if p.heure_arrivee else None,
+                'a_un_compte': bool(getattr(a, 'user', None)),
+            })
+        return Response({
+            'agents': agents,
+            'total': len(agents),
+            'horaires_rappels': HORAIRES_RAPPELS,
+            'heure_fermeture_auto': HEURE_FERMETURE_AUTO,
+        })
+
+    def post(self, request):
+        if not _est_admin(request.user):
+            return self._refuser()
+        envoyes = envoyer_rappels_depart()
+        return Response({
+            'envoyes': envoyes,
+            'message': f"Rappel envoyé à {envoyes} agent(s)." if envoyes
+                       else "Aucun agent à relancer : tous ont pointé leur départ ou personne n'a pointé d'arrivée.",
+        })

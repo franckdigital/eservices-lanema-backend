@@ -4,6 +4,7 @@ print("VIEWS.PY CHARGÉ")
 import json
 import io
 import logging
+from .tasks_presence import est_depart_automatique, remplacer_depart_automatique
 from django.conf import settings
 from django.http import HttpResponse, FileResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -2034,9 +2035,13 @@ class SimplePresenceView(APIView):
             elif action == 'depart':
                 if not presence.heure_arrivee:
                     return Response({'error': 'Vous devez d\'abord pointer votre arrivée'}, status=status.HTTP_400_BAD_REQUEST)
-                if presence.heure_depart:
+                if presence.heure_depart and est_depart_automatique(presence):
+                    # Départ fermé automatiquement à 16h30 : le vrai pointage le remplace
+                    remplacer_depart_automatique(presence, current_time)
+                elif presence.heure_depart:
                     return Response({'error': 'Départ déjà enregistré aujourd\'hui'}, status=status.HTTP_400_BAD_REQUEST)
-                presence.heure_depart = current_time
+                else:
+                    presence.heure_depart = current_time
                 message = 'Départ enregistré avec succès'
             
             presence.save()
@@ -2229,7 +2234,10 @@ class PresenceSyncView(APIView):
                 if not presence.heure_arrivee:
                     results.append({'local_id': local_id, 'status': 'rejected', 'reason': "Vous devez d'abord pointer votre arrivée"})
                     continue
-                if presence.heure_depart:
+                if presence.heure_depart and est_depart_automatique(presence):
+                    # Départ hors ligne réel : remplace la fermeture automatique de 16h30
+                    remplacer_depart_automatique(presence, current_time)
+                elif presence.heure_depart:
                     results.append({
                         'local_id': local_id, 'status': 'accepted',
                         'presence': {
@@ -2238,7 +2246,8 @@ class PresenceSyncView(APIView):
                         }
                     })
                     continue
-                presence.heure_depart = current_time
+                else:
+                    presence.heure_depart = current_time
 
             presence.save()
 
@@ -2576,13 +2585,17 @@ class ProxyPresenceView(APIView):
                     {'error': "Aucune arrivée enregistrée aujourd'hui pour cet agent : pointez d'abord son arrivée."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            if presence.heure_depart:
+            if presence.heure_depart and not est_depart_automatique(presence):
                 return Response(
                     {'error': "Départ déjà enregistré aujourd'hui pour cet agent."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             presence.statut = 'présent'
-            presence.heure_depart = timezone.now().time()
+            if presence.heure_depart:
+                # Départ fermé automatiquement à 16h30 : le vrai pointage le remplace
+                remplacer_depart_automatique(presence, timezone.now().time())
+            else:
+                presence.heure_depart = timezone.now().time()
 
         # Champs propres à ce pointage précis (photo/vérification/localisation
         # de l'instant présent), à jour même si la ligne du jour existait déjà.

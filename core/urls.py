@@ -42,6 +42,7 @@ from .views_kpi_ged import GedKPIDecisionnelView, RechercheDocumentaireLogView
 from .views_kpi_rh import RHKPIDecisionnelView
 from django.urls import path, include
 from core.views_stats import PresenceStatsAPIView
+from .views_rappel_presence import RappelDepartView
 from .views_executive_kpi import ExecutiveKPIView
 from rest_framework_simplejwt.views import TokenRefreshView, TokenObtainPairView
 from .serializers import MyTokenObtainPairSerializer
@@ -138,6 +139,7 @@ urlpatterns = [
     path('presence/<int:presence_id>/update-status/', UpdatePresenceStatusView.as_view(), name='update-presence-status'),
     path('stats/presence/', PresenceStatsAPIView.as_view(), name='presence-stats'),
     path('presences/summary/',  PresenceSummaryView.as_view(),  name='presence-summary'),
+    path('presence/rappel-depart/', RappelDepartView.as_view(), name='presence-rappel-depart'),
     path('', include(router.urls)),
     path('ged/courriers-disponibles/', ged_courriers_disponibles, name='ged-courriers-disponibles'),
     path('ged/diligences-disponibles/', ged_diligences_disponibles, name='ged-diligences-disponibles'),

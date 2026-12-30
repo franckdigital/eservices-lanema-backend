@@ -367,6 +367,14 @@ CELERY_ENABLE_UTC = True
 from celery.schedules import crontab  # noqa: E402
 CELERY_BEAT_SCHEDULE = {
     # check_agent_exits volontairement non planifié (sorties non retenues), voir celery.py
+    'remind-forgotten-departures-at-14h30': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=14, minute=30),  # 14h30 (UTC = heure d'Abidjan)
+    },
+    'remind-forgotten-departures-at-15h30': {
+        'task': 'core.tasks_presence.remind_forgotten_departures',
+        'schedule': crontab(hour=15, minute=30),  # 15h30 (UTC = heure d'Abidjan)
+    },
     'remind-forgotten-departures-at-16h15': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)
