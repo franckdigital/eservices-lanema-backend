@@ -574,9 +574,52 @@ class PresenceSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'agent', 'created_at', 'updated_at', 'localisation_valide']
 
+    def _org_agent(self, obj):
+        """Rattachement (service, sous-direction, direction) de l'agent, avec replis :
+        service du compte Agent, sinon celui de sa fiche RH ; direction via la
+        sous-direction, sinon l'ancien lien direct du service, sinon la fiche RH.
+        Mis en cache par agent/fiche (la liste des présences répète les mêmes agents)."""
+        cache = getattr(self, '_cache_org', None)
+        if cache is None:
+            cache = self._cache_org = {}
+        cle = ('a', obj.agent_id) if obj.agent_id else ('f', obj.fiche_agent_id)
+        if cle in cache:
+            return cache[cle]
+
+        from .models import FicheAgent
+        fiche = obj.fiche_agent if obj.fiche_agent_id else None
+        if fiche is None and obj.agent_id and obj.agent.user_id:
+            fiche = (FicheAgent.objects.select_related('service', 'sous_direction', 'direction')
+                     .filter(user_id=obj.agent.user_id).first())
+        service = (obj.agent.service if obj.agent_id and obj.agent.service_id else None) \
+            or (fiche.service if fiche and fiche.service_id else None)
+        sous_direction = (service.sous_direction if service and service.sous_direction_id else None) \
+            or (fiche.sous_direction if fiche and fiche.sous_direction_id else None)
+        direction = (sous_direction.direction if sous_direction and sous_direction.direction_id else None) \
+            or (service.direction if service and service.direction_id else None) \
+            or (fiche.direction if fiche and fiche.direction_id else None)
+
+        org = None
+        if service or sous_direction or direction:
+            org = {
+                'id': service.id if service else None,
+                'nom': service.nom if service else '',
+                'description': service.description if service else '',
+                'sous_direction': sous_direction.id if sous_direction else None,
+                'sous_direction_nom': sous_direction.nom if sous_direction else '',
+                'direction': {'id': direction.id, 'nom': direction.nom} if direction else None,
+            }
+        cache[cle] = org
+        return org
+
     def get_agent_details(self, obj):
         if obj.agent_id:
-            return self.AgentSerializer(obj.agent, context=self.context).data
+            data = dict(self.AgentSerializer(obj.agent, context=self.context).data)
+            org = self._org_agent(obj)
+            if org:
+                data['service_obj'] = org
+                data['service'] = data.get('service') or org['id']
+            return data
         fiche = obj.fiche_agent
         if fiche is None:
             return None
@@ -588,7 +631,7 @@ class PresenceSerializer(serializers.ModelSerializer):
             'matricule': fiche.matricule,
             'poste': fiche.fonction or fiche.emploi or '',
             'service': fiche.service_id,
-            'service_obj': ServiceSerializer(fiche.service, context=self.context).data if fiche.service_id else None,
+            'service_obj': self._org_agent(obj),
             'bureau': None,
             'bureau_obj': None,
         }
