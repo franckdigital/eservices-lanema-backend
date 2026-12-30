@@ -272,16 +272,17 @@ def auto_close_forgotten_departures():
 
     for presence in presences_without_departure:
         try:
-            agent = presence.agent
+            # Pointage assisté : `agent` peut être vide (fiche agent seule)
+            user = utilisateur_presence(presence)
 
             # Essayer de détecter l'heure réelle de départ via GPS
             detected_departure_time = None
 
-            ref = get_gps_reference_for_user(agent.user)
+            ref = get_gps_reference_for_user(user) if user else None
             if ref:
                 # Récupérer toutes les positions de l'agent aujourd'hui après 16h30
                 positions_after_work = AgentLocation.objects.filter(
-                    agent=agent.user,
+                    agent=user,
                     timestamp__date=current_date,
                     timestamp__time__gte=time(16, 30)
                 ).order_by('timestamp')
@@ -311,11 +312,11 @@ def auto_close_forgotten_departures():
 
             presence.save()
 
-            agent_name = presence.agent.user.username if hasattr(presence.agent, 'user') else str(presence.agent)
+            agent_name = identite_presence(presence)[0]
             logger.info(f"✅ Départ automatique marqué pour {agent_name} à {presence.heure_depart}")
 
         except Exception as e:
-            agent_name = presence.agent.user.username if hasattr(presence.agent, 'user') else str(presence.agent)
+            agent_name = identite_presence(presence)[0]
             logger.error(f"❌ Erreur lors de la fermeture pour {agent_name}: {e}")
 
     logger.info("✅ Fermeture automatique des présences terminée")
@@ -338,7 +339,28 @@ def presences_sans_depart(date_presence=None):
         date_presence=date_presence,
         heure_arrivee__isnull=False,
         heure_depart__isnull=True,
-    ).select_related('agent', 'agent__user')
+    ).select_related('agent', 'agent__user', 'fiche_agent', 'fiche_agent__user')
+
+
+def utilisateur_presence(presence):
+    """Compte à notifier : agent lié, sinon compte de la fiche agent
+    (pointage assisté : `agent` peut être vide, seule `fiche_agent` est remplie)."""
+    if presence.agent_id and getattr(presence.agent, 'user', None):
+        return presence.agent.user
+    fiche = getattr(presence, 'fiche_agent', None)
+    return getattr(fiche, 'user', None) if fiche else None
+
+
+def identite_presence(presence):
+    """(nom affiché, matricule) depuis l'agent ou, à défaut, la fiche agent."""
+    if presence.agent_id and presence.agent:
+        a = presence.agent
+        nom = f"{a.nom or ''} {a.prenom or ''}".strip() or getattr(a.user, 'username', '')
+        return nom, a.matricule or ''
+    fiche = getattr(presence, 'fiche_agent', None)
+    if fiche:
+        return f"{fiche.nom or ''} {fiche.prenoms or ''}".strip(), fiche.matricule or ''
+    return 'Agent inconnu', ''
 
 
 def envoyer_rappels_depart(presences=None):
@@ -350,7 +372,7 @@ def envoyer_rappels_depart(presences=None):
         presences = presences_sans_depart()
     envoyes = 0
     for presence in presences:
-        user = getattr(presence.agent, 'user', None)
+        user = utilisateur_presence(presence)
         if not user:
             continue
         try:

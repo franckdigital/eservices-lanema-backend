@@ -8,7 +8,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .tasks_presence import presences_sans_depart, envoyer_rappels_depart
+from .tasks_presence import (
+    presences_sans_depart, envoyer_rappels_depart, utilisateur_presence, identite_presence,
+)
 
 HORAIRES_RAPPELS = ['14:30', '15:30', '16:15']
 HEURE_FERMETURE_AUTO = '17:00'
@@ -35,13 +37,14 @@ class RappelDepartView(APIView):
             return self._refuser()
         agents = []
         for p in presences_sans_depart().order_by('heure_arrivee'):
-            a = p.agent
+            nom, matricule = identite_presence(p)
             agents.append({
                 'presence_id': p.id,
-                'nom': f"{a.nom or ''} {a.prenom or ''}".strip() or getattr(a.user, 'username', ''),
-                'matricule': getattr(a, 'matricule', '') or '',
+                'nom': nom,
+                'matricule': matricule,
                 'heure_arrivee': p.heure_arrivee.strftime('%H:%M') if p.heure_arrivee else None,
-                'a_un_compte': bool(getattr(a, 'user', None)),
+                # Sans compte (fiche agent seule), l'agent ne peut pas recevoir de rappel
+                'a_un_compte': bool(utilisateur_presence(p)),
             })
         return Response({
             'agents': agents,
