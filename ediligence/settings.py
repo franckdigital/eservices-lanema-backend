@@ -357,6 +357,11 @@ SIMPLE_JWT = {
 # ============================================
 CELERY_BROKER_URL = 'redis://localhost:6379/0'
 CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
+# File dédiée à Lanema : d'autres projets du serveur ont des workers Celery sur le
+# même Redis et la file par défaut « celery » ; sans file propre, leurs workers
+# pouvaient prendre (et jeter) les tâches planifiées de Lanema, et inversement.
+# Le worker Lanema consomme automatiquement cette file par défaut.
+CELERY_TASK_DEFAULT_QUEUE = 'lanema'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
