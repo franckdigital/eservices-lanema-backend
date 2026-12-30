@@ -249,6 +249,11 @@ def auto_close_forgotten_departures():
     après la fin de la journée de travail (16h30)
     Cette tâche s'exécute à 17h00 pour marquer les départs oubliés à 16h30
     """
+    from django.conf import settings
+    if not getattr(settings, 'FERMETURE_AUTO_DEPARTS_ACTIVE', False):
+        # Suspendue à la demande de la direction : ne rien modifier
+        logger.info("⏸️ Fermeture automatique des départs suspendue (FERMETURE_AUTO_DEPARTS_ACTIVE=False)")
+        return
     logger.info("🔚 Vérification des départs oubliés...")
 
     now = timezone.now()
@@ -327,8 +332,7 @@ TITRE_RAPPEL_DEPART = "Pensez à pointer votre départ"
 MESSAGE_RAPPEL_DEPART = (
     "Vous avez pointé votre arrivée aujourd'hui mais pas encore votre départ. "
     "Pensez à pointer votre départ avant de quitter le site. "
-    "Sans pointage, le départ sera enregistré automatiquement à 16h30 "
-    "et compté comme départ non pointé."
+    "Sans pointage, la journée sera comptée comme départ non pointé."
 )
 
 
@@ -419,7 +423,7 @@ def remplacer_depart_automatique(presence, heure_reelle):
 @shared_task
 def remind_forgotten_departures():
     """
-    Rappel de pointage du départ, planifié à 14h30, 15h30 et 16h15 (Celery Beat),
+    Rappel de pointage du départ, planifié à 12h30, 14h30 et 16h15 (Celery Beat),
     pour les agents qui ont pointé leur arrivée mais pas encore leur départ.
     Peut aussi être déclenché manuellement par un administrateur (Paramètres).
     """

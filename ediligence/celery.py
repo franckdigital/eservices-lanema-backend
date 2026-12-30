@@ -37,17 +37,13 @@ app.conf.beat_schedule = {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=14, minute=30),  # 14h30 (UTC = heure d'Abidjan)
     },
-    'remind-forgotten-departures-at-15h30': {
+    'remind-forgotten-departures-at-12h30': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
-        'schedule': crontab(hour=15, minute=30),  # 15h30 (UTC = heure d'Abidjan)
+        'schedule': crontab(hour=12, minute=30),  # 12h30 (UTC = heure d'Abidjan)
     },
     'remind-forgotten-departures-at-16h15': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)
-    },
-    'auto-close-forgotten-departures-at-17h': {
-        'task': 'core.tasks_presence.auto_close_forgotten_departures',
-        'schedule': crontab(hour=17, minute=0),  # Tous les jours à 17h00
     },
     'check-geofence-violations-every-5-minutes': {
         'task': 'core.geofencing_tasks.check_geofence_violations',
@@ -72,6 +68,22 @@ app.conf.beat_schedule = {
         'options': {'expires': 290.0}
     },
 }
+
+# Fermeture automatique de 17h : seulement si FERMETURE_AUTO_DEPARTS_ACTIVE (settings),
+# suspendue à la demande de la direction.
+def _fermeture_auto_active():
+    from django.conf import settings
+    return getattr(settings, 'FERMETURE_AUTO_DEPARTS_ACTIVE', False)
+
+
+try:
+    if _fermeture_auto_active():
+        app.conf.beat_schedule['auto-close-forgotten-departures-at-17h'] = {
+            'task': 'core.tasks_presence.auto_close_forgotten_departures',
+            'schedule': crontab(hour=17, minute=0),
+        }
+except Exception:
+    pass
 
 # Configuration du timezone
 app.conf.timezone = 'UTC'

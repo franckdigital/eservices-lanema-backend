@@ -1,6 +1,6 @@
 """
 Rappels de pointage du départ — déclenchement manuel par un administrateur
-(page Paramètres). Les rappels automatiques sont planifiés à 14h30, 15h30 et
+(page Paramètres). Les rappels automatiques sont planifiés à 12h30, 14h30 et
 16h15 par Celery Beat (core.tasks_presence.remind_forgotten_departures).
 """
 from rest_framework import status
@@ -12,8 +12,13 @@ from .tasks_presence import (
     presences_sans_depart, envoyer_rappels_depart, utilisateur_presence, identite_presence,
 )
 
-HORAIRES_RAPPELS = ['14:30', '15:30', '16:15']
+HORAIRES_RAPPELS = ['12:30', '14:30', '16:15']
 HEURE_FERMETURE_AUTO = '17:00'
+
+
+def _fermeture_auto_active():
+    from django.conf import settings
+    return getattr(settings, 'FERMETURE_AUTO_DEPARTS_ACTIVE', False)
 
 
 def _est_admin(user):
@@ -51,6 +56,7 @@ class RappelDepartView(APIView):
             'total': len(agents),
             'horaires_rappels': HORAIRES_RAPPELS,
             'heure_fermeture_auto': HEURE_FERMETURE_AUTO,
+            'fermeture_auto_active': _fermeture_auto_active(),
         })
 
     def post(self, request):

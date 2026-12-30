@@ -368,6 +368,11 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'UTC'
 CELERY_ENABLE_UTC = True
 
+# Fermeture automatique des départs non pointés (17h00 -> heure GPS ou 16h30).
+# SUSPENDUE à la demande de la direction (30/12/2026). Repasser à True pour la réactiver
+# (puis redémarrer lanema-celerybeat). Les rappels de 12h30, 14h30 et 16h15 restent actifs.
+FERMETURE_AUTO_DEPARTS_ACTIVE = False
+
 # Celery Beat Schedule
 from celery.schedules import crontab  # noqa: E402
 CELERY_BEAT_SCHEDULE = {
@@ -376,17 +381,13 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=14, minute=30),  # 14h30 (UTC = heure d'Abidjan)
     },
-    'remind-forgotten-departures-at-15h30': {
+    'remind-forgotten-departures-at-12h30': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
-        'schedule': crontab(hour=15, minute=30),  # 15h30 (UTC = heure d'Abidjan)
+        'schedule': crontab(hour=12, minute=30),  # 12h30 (UTC = heure d'Abidjan)
     },
     'remind-forgotten-departures-at-16h15': {
         'task': 'core.tasks_presence.remind_forgotten_departures',
         'schedule': crontab(hour=16, minute=15),  # 16h15 (UTC = heure d'Abidjan)
-    },
-    'auto-close-forgotten-departures-at-17h': {
-        'task': 'core.tasks_presence.auto_close_forgotten_departures',
-        'schedule': crontab(hour=17, minute=0),  # 17h00 (UTC = heure d'Abidjan)
     },
     'watch-scan-folder-every-30-seconds': {
         'task': 'core.tasks_scanner.watch_scan_folder',
@@ -441,6 +442,11 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': 86400.0,
     },
 }
+if FERMETURE_AUTO_DEPARTS_ACTIVE:
+    CELERY_BEAT_SCHEDULE['auto-close-forgotten-departures-at-17h'] = {
+        'task': 'core.tasks_presence.auto_close_forgotten_departures',
+        'schedule': crontab(hour=17, minute=0),  # 17h00 (UTC = heure d'Abidjan)
+    }
 SCAN_WATCH_FOLDER = os.path.join(BASE_DIR, 'scan_entrant')
 SCANNER_IPS = []  # Ex: ['192.168.1.50', '192.168.1.51']
 
